@@ -110,7 +110,7 @@ int main (int argc, char** argv)
         juce::MemoryBlock mb; proc.getStateInformation (mb);
         proc.applyPreset (0); setP (proc, "legato", 0.0f);
         proc.setStateInformation (mb.getData(), (int) mb.getSize());
-        const bool ok = juce::roundToInt (proc.apvts.getRawParameterValue ("preset")->load()) == 2 && proc.apvts.getRawParameterValue ("legato")->load() > 0.5f;
+        const bool ok = juce::roundToInt (proc.apvts.getRawParameterValue ("preset")->load()) == 2 && proc.apvts.getRawParameterValue ("legato")->load() > 0.99f;
         std::printf ("etat sauvegarde : %s\n", ok ? "OK" : "FAIL");
         if (! ok) ++failures;
         proc.applyPreset (0); setP (proc, "legato", 0.0f);
@@ -124,9 +124,9 @@ int main (int argc, char** argv)
         bool ok = processFile (proc, juce::File (juce::String (argv[2])), outDir.getChildFile ("apres.wav"), peak, finite);
         std::printf ("rendu complet : %s peak=%.3f finite=%d\n", ok ? "OK" : "FAIL", peak, (int) finite);
         if (! ok || ! finite) ++failures;
-        setP (proc, "legato", 1.0f);
+        setP (proc, "legato", 1.0f); setP (proc, "swell", 1.0f);
         ok = processFile (proc, juce::File (juce::String (argv[2])), outDir.getChildFile ("apres_legato.wav"), peak, finite);
-        std::printf ("rendu avec LEGATO : %s peak=%.3f finite=%d\n", ok ? "OK" : "FAIL", peak, (int) finite);
+        std::printf ("rendu avec LEGATO + SWELL : %s peak=%.3f finite=%d\n", ok ? "OK" : "FAIL", peak, (int) finite);
         if (! ok || ! finite) ++failures;
         if (argc > 3)
         {
@@ -134,17 +134,17 @@ int main (int argc, char** argv)
             setP (proc, "mix", 0.0f);
             ok = processFile (proc, juce::File (juce::String (argv[3])), outDir.getChildFile ("melodie_legato.wav"), peak, finite);
             const auto& lg = proc.getEngine().getLegato();
-            std::printf ("melodie LEGATO seul : %s attaques=%d parHauteur=%d liees=%d lachees=%d\n", ok ? "OK" : "FAIL", lg.dbgOnsets, lg.dbgPitchTrig, lg.dbgLinked, lg.dbgReleased);
+            std::printf ("melodie LEGATO seul : %s attaques=%d fortes=%d liees=%d lachees=%d\n", ok ? "OK" : "FAIL", lg.dbgOnsets, lg.dbgStrong, lg.dbgLinked, lg.dbgReleased);
             setP (proc, "mix", 1.0f);
         }
-        setP (proc, "legato", 0.0f);
+        setP (proc, "legato", 0.0f); setP (proc, "swell", 0.0f);
     }
 
     // 5) captures de l'interface
     proc.applyPreset (0);
     if (! snapshot (proc, 0.0f, false, false, outDir.getChildFile ("ui-standby.png"))) ++failures;
     if (! snapshot (proc, 5.3f, true, false, outDir.getChildFile ("ui-live.png"))) ++failures;
-    setP (proc, "legato", 1.0f); setP (proc, "ensemble", 0.0f);
+    setP (proc, "legato", 0.6f); setP (proc, "swell", 1.0f); setP (proc, "ensemble", 0.0f);
     if (! snapshot (proc, 9.1f, true, false, outDir.getChildFile ("ui-legato-quartet.png"))) ++failures;
     if (! snapshot (proc, 2.0f, true, true, outDir.getChildFile ("ui-more.png"))) ++failures;
 

@@ -54,17 +54,23 @@ librairie, ou même un bounce audio). Il leur donne la vie d'un vrai orchestre.
    SECTION  — l'épaisseur du pupitre : plusieurs musiciens, chacun un peu décalé.
    BREATH   — les attaques s'adoucissent, chaque note gonfle comme un archet, le timbre
               s'éclaircit quand vous jouez fort, et la fin des notes s'éteint naturellement.
-   VIBRATO  — un vibrato naturel et irrégulier.
+   VIBRATO  — un vibrato naturel qui arrive progressivement sur les notes tenues, chaque musicien
+              de la section avec le sien.
    HALL     — la salle de concert autour de l'orchestre.
    TONE     — à gauche sombre et chaud, à droite clair et aérien.
    BOW      — le mordant de l'archet sur les attaques.
    MIX      — le dosage entre le son d'origine et My Orchestra.
 
-④ LEGATO (gros bouton rouge, éteint par défaut)
-   Relie les notes d'une mélodie comme un vrai violoniste : petit glissé, changement d'archet.
-   - À utiliser sur une piste de MÉLODIE (une note à la fois). Sur des accords, il ne fait rien.
-   - Version 1.1 : AUCUNE latence. Il réagit tout de suite, même en jouant en direct au clavier.
-   - Jouez les notes liées (sans trou entre elles) : c'est là qu'il fait le plus d'effet.
+④ LEGATO (molette, 0 % = éteint par défaut)
+   Fait un vrai glissando de violoniste, mais SEULEMENT quand vous frappez la touche fort.
+   Les notes jouées normalement restent comme elles sont. Plus vous frappez fort, plus le glissé est marqué.
+   - Plus la molette est haute, moins il faut frapper fort pour le déclencher.
+   - Aucune latence : il réagit tout de suite, même en jouant en direct.
+   - Sur une piste de MÉLODIE (une note à la fois), notes liées sans trou. Sur des accords, il ne fait rien.
+
+⑤ SWELL (gros bouton rouge, éteint par défaut)
+   Chaque note tenue part un peu en retrait, gonfle jusqu'à un sommet, puis respire doucement,
+   comme les cordes d'une musique de film. Cliquez pour l'allumer ou l'éteindre.
 
 ASTUCES
 - Double-clic sur un bouton : il revient à sa valeur de départ.

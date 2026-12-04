@@ -48,7 +48,7 @@ private:
     mo::Params readParams() const;
 
     mo::Engine engine;
-    std::atomic<float>* p[10] {};
+    std::atomic<float>* p[11] {};
     std::atomic<bool> animating { false };
     std::atomic<float> level { 0.0f };
     int quietSamples = 1 << 30;

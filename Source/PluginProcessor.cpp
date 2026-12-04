@@ -5,7 +5,7 @@ using APVTS = juce::AudioProcessorValueTreeState;
 
 namespace
 {
-const char* const kIds[10] = { "section", "breath", "vibrato", "hall", "tone", "bow", "mix", "ensemble", "legato", "preset" };
+const char* const kIds[11] = { "section", "breath", "vibrato", "hall", "tone", "bow", "mix", "ensemble", "legato", "preset", "swell" };
 
 struct Preset { const char* name; float section, breath, vibrato, hall, tone, bow; int ensemble; };
 const Preset kPresets[] = {
@@ -38,7 +38,8 @@ APVTS::ParameterLayout MyOrchestraProcessor::createLayout()
     add ("mix", "Mix", 1.0f);
     layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "ensemble", 1 }, "Ensemble",
                                                               juce::StringArray { "Quartet 4", "Chamber 12", "Symphonic 30" }, 2));
-    layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "legato", 1 }, "Legato", false));
+    layout.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { "legato", 2 }, "Legato", juce::NormalisableRange<float> (0.0f, 1.0f), 0.0f, pct));
+    layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "swell", 2 }, "Swell", false));
     layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "preset", 1 }, "Preset", presetNames(), 0));
     return layout;
 }
@@ -48,7 +49,7 @@ MyOrchestraProcessor::MyOrchestraProcessor()
                                        .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "MYORCHESTRA", createLayout())
 {
-    for (int i = 0; i < 10; ++i) p[i] = apvts.getRawParameterValue (kIds[i]);
+    for (int i = 0; i < 11; ++i) p[i] = apvts.getRawParameterValue (kIds[i]);
 }
 
 bool MyOrchestraProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -65,7 +66,8 @@ mo::Params MyOrchestraProcessor::readParams() const
     r.section = p[0]->load(); r.breath = p[1]->load(); r.vibrato = p[2]->load();
     r.hall = p[3]->load(); r.tone = p[4]->load(); r.bow = p[5]->load(); r.mix = p[6]->load();
     r.ensemble = juce::jlimit (0, 2, juce::roundToInt (p[7]->load()));
-    r.legato = p[8]->load() > 0.5f;
+    r.legato = p[8]->load();
+    r.swell = p[10]->load() > 0.5f;
     return r;
 }
 

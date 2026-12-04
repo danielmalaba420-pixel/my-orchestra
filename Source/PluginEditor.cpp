@@ -9,17 +9,17 @@ const juce::Rectangle<float> kWindow (236.0f, 84.0f, 648.0f, 436.0f);
 const juce::Rectangle<float> kMoreBtn (410.0f, 18.0f, 196.0f, 28.0f);
 const juce::Rectangle<float> kLcd (796.0f, 13.0f, 262.0f, 38.0f);
 const juce::Rectangle<float> kPrev (802.0f, 17.0f, 30.0f, 30.0f), kNext (1022.0f, 17.0f, 30.0f, 30.0f);
-const juce::Rectangle<float> kMeter (604.0f, 590.0f, 200.0f, 46.0f);
-const juce::Rectangle<float> kLegato (940.0f, 562.0f, 100.0f, 100.0f);
+const juce::Rectangle<float> kMeter (544.0f, 590.0f, 150.0f, 46.0f);
+const juce::Rectangle<float> kSwell (940.0f, 562.0f, 100.0f, 100.0f);
 const char* const kTikTok = "https://www.tiktok.com/@danielmalaba420";
 
 struct KnobDef { const char* id; const char* label; float cx, cy; bool big; };
-const KnobDef kKnobs[7] = {
+const KnobDef kKnobs[8] = {
     { "section", "SECTION", 134, 150, true }, { "breath", "BREATH", 134, 290, true }, { "vibrato", "VIBRATO", 134, 430, true },
     { "hall", "HALL", 986, 150, true },       { "tone", "TONE", 986, 290, true },     { "bow", "BOW", 986, 430, true },
-    { "mix", "MIX", 880, 612, false } };
+    { "mix", "MIX", 752, 612, false }, { "legato", "LEGATO", 858, 612, false } };
 
-juce::Rectangle<float> pillRect (int i) { return { 84.0f + (float) i * 158.0f, 588.0f, 146.0f, 46.0f }; }
+juce::Rectangle<float> pillRect (int i) { return { 84.0f + (float) i * 142.0f, 588.0f, 132.0f, 46.0f }; }
 
 juce::Image loadImg (const void* data, int size) { return juce::ImageCache::getFromMemory (data, size); }
 
@@ -362,19 +362,20 @@ void MyOrchestraEditor::drawLabels (juce::Graphics& g)
     tri (kPrev, true); tri (kNext, false);
 
     // libellés des boutons
-    for (int i = 0; i < 7; ++i)
+    for (int i = 0; i < 8; ++i)
     {
         const auto& d = kKnobs[i];
         const int v = juce::roundToInt (proc.apvts.getRawParameterValue (d.id)->load() * 100.0f);
         const float y = d.big ? d.cy + 50.0f : d.cy + 44.0f;
         const float fs = d.big ? 11.0f : 9.0f;
         auto fN = fonts.make (fonts.ui, fs, 0.2f);
-        const juce::String name (d.label), val (juce::String (v) + "%");
+        const bool off = juce::String (d.id) == "legato" && v == 0;
+        const juce::String name (d.label), val (off ? juce::String ("OFF") : juce::String (v) + "%");
         juce::GlyphArrangement a1, a2; a1.addLineOfText (fN, name + " ", 0, 0); a2.addLineOfText (fN, val, 0, 0);
         const float w1 = a1.getBoundingBox (0, -1, true).getWidth() + fs * 0.4f, w2 = a2.getBoundingBox (0, -1, true).getWidth();
         const float x0 = d.cx - (w1 + w2) * 0.5f;
         g.setColour (kIvory); drawTracked (g, name, fN, { x0, y, w1 + 4, fs + 6 }, juce::Justification::centredLeft);
-        g.setColour (kAmber); drawTracked (g, val, fN, { x0 + w1, y, w2 + 8, fs + 6 }, juce::Justification::centredLeft);
+        g.setColour (off ? kDim : kAmber); drawTracked (g, val, fN, { x0 + w1, y, w2 + 8, fs + 6 }, juce::Justification::centredLeft);
     }
 
     // ENSEMBLE
@@ -421,9 +422,9 @@ void MyOrchestraEditor::drawLabels (juce::Graphics& g)
         }
     }
 
-    // LEGATO
-    const bool leg = proc.apvts.getRawParameterValue ("legato")->load() > 0.5f;
-    const auto lc = kLegato.getCentre();
+    // SWELL (bouton rouge)
+    const bool leg = proc.apvts.getRawParameterValue ("swell")->load() > 0.5f;
+    const auto lc = kSwell.getCentre();
     if (leg)
     {
         const float pulse = 0.55f + 0.45f * (0.5f + 0.5f * std::sin ((float) t * juce::MathConstants<float>::twoPi / 2.4f));
@@ -442,19 +443,19 @@ void MyOrchestraEditor::drawLabels (juce::Graphics& g)
             grey.desaturate();
             g.setOpacity (0.85f); g.drawImage (grey, ir); g.setOpacity (1.0f);
         }
-        juce::Path slur;
-        slur.startNewSubPath (lc.x - 13, lc.y + 5); slur.quadraticTo (lc.x, lc.y - 14, lc.x + 13, lc.y + 5);
+        // signe de crescendo (soufflet « < »)
+        juce::Path hp;
+        hp.startNewSubPath (lc.x + 15, lc.y - 9); hp.lineTo (lc.x - 15, lc.y); hp.lineTo (lc.x + 15, lc.y + 9);
         g.setColour (juce::Colour (0xfffff3e0));
-        g.strokePath (slur, juce::PathStrokeType (2.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-        g.fillEllipse (lc.x - 16, lc.y + 5, 6, 6); g.fillEllipse (lc.x + 10, lc.y + 5, 6, 6);
+        g.strokePath (hp, juce::PathStrokeType (2.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     }
     {
         auto fN = fonts.make (fonts.ui, 9.0f, 0.2f);
-        const juce::String a ("LEGATO "), b (leg ? "ON" : "OFF");
+        const juce::String a ("SWELL "), b (leg ? "ON" : "OFF");
         juce::GlyphArrangement a1, a2; a1.addLineOfText (fN, a, 0, 0); a2.addLineOfText (fN, b, 0, 0);
         const float w1 = a1.getBoundingBox (0, -1, true).getWidth() + 3.6f, w2 = a2.getBoundingBox (0, -1, true).getWidth();
         const float x0 = lc.x - (w1 + w2) * 0.5f;
-        g.setColour (kIvory); drawTracked (g, "LEGATO", fN, { x0, 656, w1 + 4, 15 }, juce::Justification::centredLeft);
+        g.setColour (kIvory); drawTracked (g, "SWELL", fN, { x0, 656, w1 + 4, 15 }, juce::Justification::centredLeft);
         g.setColour (leg ? kAmber : kDim); drawTracked (g, b, fN, { x0 + w1, 656, w2 + 8, 15 }, juce::Justification::centredLeft);
     }
 
@@ -472,10 +473,10 @@ void MyOrchestraEditor::mouseUp (const juce::MouseEvent& e)
     if (kPrev.contains (pos)) { proc.applyPreset ((pi + np - 1) % np); repaint(); return; }
     if (kNext.contains (pos)) { proc.applyPreset ((pi + 1) % np); repaint(); return; }
     for (int i = 0; i < 3; ++i) if (pillRect (i).contains (pos)) { proc.setParam ("ensemble", (float) i); repaint(); return; }
-    if (kLegato.getCentre().getDistanceFrom (pos) <= 48.0f)
+    if (kSwell.getCentre().getDistanceFrom (pos) <= 48.0f)
     {
-        const bool leg = proc.apvts.getRawParameterValue ("legato")->load() > 0.5f;
-        proc.setParam ("legato", leg ? 0.0f : 1.0f);
+        const bool sw = proc.apvts.getRawParameterValue ("swell")->load() > 0.5f;
+        proc.setParam ("swell", sw ? 0.0f : 1.0f);
         repaint();
     }
 }

@@ -8,7 +8,7 @@
 class LegatoRT
 {
 public:
-    int dbgOnsets = 0, dbgLinked = 0, dbgReleased = 0, dbgPitchTrig = 0;
+    int dbgOnsets = 0, dbgLinked = 0, dbgReleased = 0, dbgPitchTrig = 0, dbgStrong = 0;
 
     void prepare (double sampleRate)
     {
@@ -31,7 +31,7 @@ public:
         n = 0; envFast = envSlow = 0; lastOnset = -1000000; hopCount = 0;
         curPitch = 0; curPitchSince = 0; lastGood = -1000000; cand = 0; candCount = 0;
         state = Idle; lp.reset();
-        dbgOnsets = dbgLinked = dbgReleased = dbgPitchTrig = 0;
+        dbgOnsets = dbgLinked = dbgReleased = dbgPitchTrig = dbgStrong = 0; judging = false; longLevel = 0;
     }
 
     void process (float* L, float* R, int num, float amount)
@@ -48,6 +48,7 @@ public:
             const float a = std::abs (m);
             envFast += (a > envFast ? 0.06f : 0.0015f) * (a - envFast);
             envSlow += (a > envSlow ? 0.0012f : 0.00015f) * (a - envSlow);
+            if (envFast > 1.0e-4f) longLevel += 0.00002f * (envFast - longLevel);
             const bool onset = envFast > 1.8f * envSlow + 2.0e-4f && n - lastOnset > (long long) (0.12f * sr);
             if (onset)
             {
@@ -55,11 +56,24 @@ public:
                 // seulement si la note précédente était une note seule, nette et tenue
                 if (state == Idle && curPitch > 0 && n - curPitchSince > (long long) (0.10f * sr) && n - lastGood < (long long) (0.03f * sr))
                 {
-#ifdef MO_DEBUG_LEGATO
-                    std::fprintf (stderr, "TRIG %f onset 0 %f\n", (double) n / sr, (double) curPitch);
-#endif
+                    attackPeak = 0; judging = true;
                     beginHold (amount, 0.012f);
                 }
+            }
+            if (state != Idle) attackPeak = juce::jmax (attackPeak, envFast);
+
+            // force de la frappe : jugée 14 ms après l'attaque. Frappe douce -> on rend la vraie note.
+            if (judging && n - tStart >= (long long) (0.025f * sr))
+            {
+                judging = false;
+                // force = pic de l'attaque comparé au niveau habituel du jeu (comme la vélocité)
+                strength = attackPeak / (longLevel + 1.0e-4f);
+                const float need = 2.6f - 1.1f * amount;          // plus de LEGATO = déclenche plus facilement
+#ifdef MO_DEBUG_LEGATO
+                std::fprintf (stderr, "JUGE %f force=%f seuil=%f\n", (double) n / sr, (double) strength, (double) need);
+#endif
+                if (strength < need) release (0.008f);
+                else { power = juce::jlimit (0.0f, 1.0f, (strength - need) / need + 0.35f); ++dbgStrong; }
             }
 
             // 2) suivi de hauteur (YIN), une mesure toutes les ~6 ms
@@ -90,7 +104,7 @@ private:
     int G = 1, X = 1, fadeIn = 1;
     bool releasing = false; long long relStart = 0; int relLen = 1;
 
-    float holdCand = 0, pendingAmount = 0; int unvoicedRun = 0; float movedPrev = 0;
+    float holdCand = 0, pendingAmount = 0, attackPeak = 0, strength = 0, power = 0.5f; bool judging = false; float longLevel = 0; int unvoicedRun = 0; float movedPrev = 0;
     float uni (float a, float b) { return std::uniform_real_distribution<float> (a, b) (rng); }
     inline float sample (int ch, long long t) const { return ring[(size_t) ch][(size_t) (t & (ringSize - 1))]; }
 
@@ -100,7 +114,7 @@ private:
         tStart = n;
         oldPitch = curPitch;
         srcEnd = n - (long long) (back * sr);                    // juste avant la nouvelle note
-        srcStart = srcEnd - (long long) (0.22f * sr);
+        srcStart = srcEnd - juce::jmin ((long long) (0.22f * sr), juce::jmax ((long long) (0.04f * sr), srcEnd - curPitchSince - (long long) (0.03f * sr)));
         pos = (double) (srcEnd - srcStart);                      // on repart de la fin, puis aller-retour
         holdDeadline = n + (long long) (0.075f * sr);           // si pas de hauteur à temps : on lâche
         fadeIn = juce::jmax (1, (int) (0.004f * sr));
@@ -117,10 +131,10 @@ private:
         if (ab == 0) gl = 0.0f;
         else if (ab <= 2) gl = uni (0.03f, 0.05f);
         else { gl = (0.04f + 0.02f * ab) * uni (0.8f, 1.2f); if (uni (0, 1) < 0.35f) gl *= 0.6f; }
-        gl = juce::jmin (0.14f, gl * (0.4f + 0.9f * amt));
+        gl = juce::jmin (0.16f, gl * (0.5f + 0.5f * amt + 0.6f * power));
         G = juce::jmax (1, (int) (gl * sr));
         shape = uni (1.5f, 2.3f);
-        over = (semis == 0 ? 0.0f : (semis > 0 ? 1.0f : -1.0f)) * uni (0.06f, 0.14f);
+        over = (semis == 0 ? 0.0f : (semis > 0 ? 1.0f : -1.0f)) * uni (0.05f, 0.12f) * (0.6f + 0.8f * power);
         X = (int) (uni (0.06f, 0.09f) * sr);
         glideStart = n;
         xfStart = n + G + (long long) (0.02f * sr);
@@ -128,12 +142,12 @@ private:
         ++dbgLinked;
     }
 
-    void release()
+    void release (float fade = 0.012f)
     {
 #ifdef MO_DEBUG_LEGATO
         std::fprintf (stderr, "REL %f %f\n", (double) n / sr, (double) semis);
 #endif
-        releasing = true; relStart = n; relLen = juce::jmax (1, (int) (0.012f * sr)); ++dbgReleased;
+        releasing = true; relStart = n; relLen = juce::jmax (1, (int) (fade * sr)); ++dbgReleased;
     }
 
     void trackPitch()
@@ -141,29 +155,6 @@ private:
         const float p = yin();
         unvoicedRun = p > 0 ? 0 : unvoicedRun + 1;
 
-        // 2e déclencheur : la hauteur bouge alors que le son continue (attaque douce, archet lié)
-        if (state == Idle && pendingAmount > 0 && curPitch > 0 && n - curPitchSince > (long long) (0.10f * sr)
-            && n - lastOnset > (long long) (0.08f * sr) && envFast > 0.35f * envSlow)
-        {
-            // la nouvelle hauteur doit être confirmée deux fois de suite, et ne pas être une simple harmonique
-            const float dv = p > 0 ? 12.0f * std::log2 (p / curPitch) : 0.0f;
-            const bool harmonic = std::abs (dv - 12.0f) < 0.4f || std::abs (dv + 12.0f) < 0.4f || std::abs (dv - 19.02f) < 0.4f;
-            bool moved = false;
-            if (p > 0 && std::abs (dv) > 0.7f && std::abs (dv) <= 12.5f && ! harmonic)
-            {
-                moved = movedPrev > 0 && std::abs (12.0f * std::log2 (p / movedPrev)) < 0.4f;
-                movedPrev = p;
-            }
-            else movedPrev = 0;
-            if (moved)
-            {
-                ++dbgPitchTrig; lastOnset = n;
-#ifdef MO_DEBUG_LEGATO
-                std::fprintf (stderr, "TRIG %f %s %f %f\n", (double) n / sr, moved ? "moved" : "unv", (double) p, (double) curPitch);
-#endif
-                beginHold (pendingAmount, 0.035f);
-            }
-        }
 
         if (p > 0)
         {
@@ -179,7 +170,7 @@ private:
         else if (n - lastGood > (long long) (0.12f * sr)) { curPitch = 0; curPitchSince = n; }
 
 
-        if (state == Hold && ! releasing)
+        if (state == Hold && ! releasing && ! judging)
         {
             // la fenêtre d'analyse doit être entièrement dans la nouvelle note
             if (n - tStart >= frame && p > 0)

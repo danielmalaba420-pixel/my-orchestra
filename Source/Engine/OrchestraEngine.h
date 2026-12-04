@@ -18,7 +18,8 @@ struct Params
     float section = 0.7f, breath = 0.55f, vibrato = 0.4f;
     float hall = 0.65f, tone = 0.5f, bow = 0.25f, mix = 1.0f;
     int ensemble = 2;      // 0 = quatuor, 1 = chambre, 2 = symphonique
-    bool legato = false;
+    float legato = 0.0f;   // 0 = éteint, 1 = maximum
+    bool swell = false;
 };
 
 //==============================================================================
@@ -113,7 +114,7 @@ public:
         peak += (env > peak ? 0.01f : 0.00025f) * (env - peak);  // mémoire du niveau tenu
         if (! active && amount > 0.0f && peak > 0.004f && env < 0.22f * peak && n - lastTail > (long long) (0.15f * sr))
         {
-            active = true; t0 = n; lastTail = n; ++dbgTails;
+            active = true; stopping = false; t0 = n; lastTail = n; ++dbgTails;
             srcEnd = n - (long long) (0.03f * sr); srcStart = srcEnd - (long long) (0.12f * sr);
             pos = (double) (srcEnd - srcStart); level = peak * 0.0f + 1.0f;
             decay = std::exp (-1.0f / ((0.25f + 0.45f * amount) * sr));
@@ -132,7 +133,8 @@ public:
             const float fade = juce::jmin (1.0f, k / (0.01f * sr));
             level *= decay;
             l += tl * gain * level * fade; r += tr * gain * level * fade;
-            if (level < 0.002f || env > 0.6f * peak) active = false;   // fini, ou une nouvelle note joue
+            if (env > 0.6f * peak && ! stopping) { stopping = true; decay = std::exp (-1.0f / (0.012f * sr)); }   // une nouvelle note joue : on s'efface en douceur
+            if (level < 0.0005f) { active = false; stopping = false; }
         }
         ++n;
     }
@@ -144,7 +146,7 @@ private:
     long long n = 0, t0 = 0, lastTail = -1000000, srcStart = 0, srcEnd = 0;
     double pos = 0;
     float env = 0, peak = 0, level = 0, decay = 0.999f, gain = 0;
-    bool active = false;
+    bool active = false, stopping = false;
     Biquad lp;
 };
 
@@ -171,6 +173,7 @@ public:
             voiceLp[(size_t) v] = 1.0f - std::exp (-2.0f * kPi * (float) (5200.0 + 900.0 * ((v * 7) % 5)) / (float) sr);
         }
         vibNoise = SmoothNoise (7); vibNoise.setRate (0.7f, (float) sr);
+        lifeNoise = SmoothNoise (11); lifeNoise.setRate (0.6f, (float) sr);
         bowBand.set (4, sr, 3200.0, 0.0, 0.9);
         tmpL.assign ((size_t) maxBlock, 0.0f); tmpR.assign ((size_t) maxBlock, 0.0f);
         wetBufL.assign ((size_t) maxBlock, 0.0f); wetBufR.assign ((size_t) maxBlock, 0.0f);
@@ -186,7 +189,7 @@ public:
         for (auto* b : { &lowS, &midP, &highS, &bowBand, &hallLow, &dynShelf }) b->reset();
         for (auto& v : ap) for (auto& x : v) x.z = 0;
         for (auto& s : voiceState) s = 0;
-        envFast = envSlow = longAvg = 0; gain = 1; vibPhase = 0; dynCount = 0;
+        envFast = envSlow = longAvg = 0; gain = 1; swellGain = swellTarget = 1; vibPhase = 0; dynCount = 0;
         conv.reset();
     }
 
@@ -212,10 +215,10 @@ public:
         if (num > (int) tmpL.size()) { tmpL.resize ((size_t) num); tmpR.resize ((size_t) num); wetBufL.resize ((size_t) num); wetBufR.resize ((size_t) num); }
         const Params& p = params;
 
-        if (p.legato) legato.process (L, R, num, 0.7f);
+        if (p.legato > 0.001f) legato.process (L, R, num, p.legato);
 
         const int nv = p.ensemble == 0 ? 2 : (p.ensemble == 1 ? 4 : 6);
-        const float secGain = 0.12f + 0.24f * p.section;
+        const float secGainT = 0.12f + 0.24f * p.section;
         const float spread = 0.35f + 0.6f * p.section;
         const float minGain = 1.0f - 0.45f * p.breath;
         const float swellLen = (0.25f + 0.35f * p.breath) * (float) sr;
@@ -235,12 +238,39 @@ public:
             envFast += (a > envFast ? 0.02f : 0.001f) * (a - envFast);
             envSlow += (a > envSlow ? 0.0008f : 0.0001f) * (a - envSlow);
             longAvg += 0.00002f * (envSlow - longAvg);
-            if (envFast > 1.6f * envSlow + 1.0e-4f && sinceOnset > 0.25f * (float) sr) sinceOnset = 0;
+            if (envFast > 1.6f * envSlow + 1.0e-4f && sinceOnset > 0.25f * (float) sr)
+            {
+                sinceOnset = 0;
+                // nouveauté de l'attaque : 1 = on part du silence, ~0 = une note s'ajoute à un accord déjà tenu
+                novelty = juce::jlimit (0.0f, 1.0f, (envFast / (envSlow + 1.0e-4f) - 1.6f) / 4.0f);
+                novelty = juce::jmax (novelty, envSlow < 0.15f * longAvg ? 1.0f : 0.0f);
+            }
             float target = 1.0f;
-            if (sinceOnset < swellLen) target = minGain + (1 - minGain) * (0.5f - 0.5f * std::cos (kPi * sinceOnset / swellLen));
+            if (sinceOnset < swellLen)
+            {
+                const float mg = 1.0f - (1.0f - minGain) * novelty;
+                target = mg + (1 - mg) * (0.5f - 0.5f * std::cos (kPi * sinceOnset / swellLen));
+            }
             sinceOnset += 1.0f;
             gain += 0.004f * (target - gain);
-            xl *= gain; xr *= gain;
+            const float life = 1.0f + 0.05f * p.breath * lifeNoise.next();   // ±0,4 dB qui bouge doucement, comme un vrai archet
+            xl *= gain * life; xr *= gain * life;
+
+            // SWELL : chaque note tenue part un peu en retrait, gonfle jusqu'à un sommet,
+            // se pose, puis respire lentement (comme les cordes d'une musique de film)
+            if (p.swell)
+            {
+                if (sinceOnset == 0.0f) swellNov = juce::jmax (0.35f, novelty);
+                const float ts = sinceOnset / (float) sr;
+                float sg;
+                if (ts < 1.1f) { const float u = ts / 1.1f; const float s0 = 1.0f - 0.40f * swellNov; sg = s0 + (1.12f - s0) * u * u * (3 - 2 * u); }
+                else if (ts < 2.6f) { const float u = (ts - 1.1f) / 1.5f; sg = 1.12f - 0.12f * u * u * (3 - 2 * u); }
+                else sg = 1.0f + 0.06f * std::sin (2 * kPi * 0.17f * (ts - 2.6f)) * juce::jmin (1.0f, (ts - 2.6f) / 2.0f);
+                swellTarget = sg;
+            }
+            else swellTarget = 1.0f;
+            swellGain += 0.0015f * (swellTarget - swellGain);
+            xl *= swellGain; xr *= swellGain;
 
             // TIMBRE VIVANT : comme de vraies cordes, le son s'éclaircit quand le jeu monte
             // et s'adoucit quand il baisse (pas seulement plus fort / moins fort)
@@ -249,7 +279,9 @@ public:
                 dynCount = 0;
                 const float ratio = (envSlow + 1.0e-4f) / (longAvg + 1.0e-4f);
                 const float db = juce::jlimit (-3.5f, 3.5f, 5.0f * std::log10 (ratio) * 2.0f) * (0.4f + 0.8f * p.breath);
-                dynShelf.set (2, sr, 4500.0, db, 0.6);
+                const float swDb = 9.0f * std::log10 (juce::jmax (0.3f, swellGain));   // le crescendo éclaircit aussi le son
+
+                dynShelf.set (2, sr, 4500.0, db + swDb, 0.6);
             }
             xl = dynShelf.tick (xl, 0); xr = dynShelf.tick (xr, 1);
 
@@ -263,7 +295,11 @@ public:
             {
                 vibPhase += vibInc * (1.0f + 0.15f * vibNoise.next());
                 if (vibPhase > 2 * kPi) vibPhase -= 2 * kPi;
-                const float vd = 2.0f + vibDepth * (1.0f + std::sin (vibPhase));
+                const float tsv = sinceOnset / (float) sr;
+                const float u = juce::jlimit (0.0f, 1.0f, (tsv - 0.12f) / 0.55f);
+                const float rampT = 1.0f - novelty * (1.0f - u * u * (3 - 2 * u));
+                vibRamp += 0.002f * (rampT - vibRamp);
+                const float vd = 2.0f + vibDepth * vibRamp * (1.0f + std::sin (vibPhase));
                 vibL.push (xl); vib.push (xr);
                 xl = vibL.read (vd); xr = vib.read (vd);
             }
@@ -280,7 +316,10 @@ public:
                 auto& d = dly[(size_t) v];
                 d.push (mm);
                 const float base = (11.0f + 5.5f * (float) v + 2.0f * std::sin ((float) v * 1.7f)) * 0.001f * (float) sr;
-                const float mod = drift[(size_t) v].next() * 0.00045f * (float) sr;
+                vPh[(size_t) v] += 2.0f * kPi * (4.7f + 0.37f * (float) v) / (float) sr;
+                if (vPh[(size_t) v] > 2 * kPi) vPh[(size_t) v] -= 2 * kPi;
+                const float mod = drift[(size_t) v].next() * 0.00045f * (float) sr
+                                + p.vibrato * vibRamp * (0.00007f * (float) sr) * (1.0f + std::sin (vPh[(size_t) v]));
                 float y = d.read (base + mod);
                 y = ap[(size_t) v][1].tick (ap[(size_t) v][0].tick (y));
                 voiceState[(size_t) v] += voiceLp[(size_t) v] * (y - voiceState[(size_t) v]);
@@ -289,7 +328,8 @@ public:
                 const float ang = (pan + 1.0f) * kPi * 0.25f;
                 sl += y * std::cos (ang); sr2 += y * std::sin (ang);
             }
-            const float norm = secGain * std::sqrt (4.0f / (float) nv);
+            sSec += 0.002f * (secGainT - sSec);
+            const float norm = sSec * std::sqrt (4.0f / (float) nv);
             tmpL[(size_t) i] = xl + sl * norm;
             tmpR[(size_t) i] = xr + sr2 * norm;
         }
@@ -300,14 +340,16 @@ public:
         juce::dsp::AudioBlock<float> blk (chans, 2, (size_t) num);
         juce::dsp::ProcessContextReplacing<float> ctx (blk);
         conv.process (ctx);
-        const float wet = 1.35f * p.hall, dryG = 1.0f - 0.25f * p.hall;
+        const float wetT = 1.35f * p.hall, dryT = 1.0f - 0.25f * p.hall;
         for (int i = 0; i < num; ++i)
         {
+            sWet += 0.002f * (wetT - sWet); sDry += 0.002f * (dryT - sDry); sMix += 0.002f * (p.mix - sMix);
+            const float wet = sWet, dryG = sDry;
             const float hl = hallLow.tick (wetBufL[(size_t) i], 0), hr = hallLow.tick (wetBufR[(size_t) i], 1);
             const float yl = tmpL[(size_t) i] * dryG + hl * wet;
             const float yr = tmpR[(size_t) i] * dryG + hr * wet;
-            L[i] = (1 - p.mix) * L[i] + p.mix * yl * 0.80f;
-            R[i] = (1 - p.mix) * R[i] + p.mix * yr * 0.80f;
+            L[i] = (1 - sMix) * L[i] + sMix * yl * 0.80f;
+            R[i] = (1 - sMix) * R[i] + sMix * yr * 0.80f;
         }
     }
 
@@ -320,9 +362,12 @@ private:
     double sr = 48000;
     Params params;
     std::array<DelayLine, kVoices> dly; DelayLine vib, vibL;
-    std::array<SmoothNoise, kVoices> drift; SmoothNoise vibNoise;
+    std::array<SmoothNoise, kVoices> drift; std::array<float, kVoices> vPh { 0.0f, 1.1f, 2.3f, 3.7f, 4.4f, 5.6f }; SmoothNoise vibNoise;
     std::array<std::array<Allpass1, 2>, kVoices> ap; std::array<float, kVoices> voiceLp {}, voiceState {};
     Biquad lowS, midP, highS, bowBand, hallLow, dynShelf;
+    float swellGain = 1, swellTarget = 1, swellNov = 1, novelty = 1;
+    float sMix = 1, sSec = 0.3f, sWet = 0.8f, sDry = 0.85f, vibRamp = 1;
+    SmoothNoise lifeNoise { 11 };
     float envFast = 0, envSlow = 0, longAvg = 0, gain = 1, sinceOnset = 1.0e9f, vibPhase = 0;
     int dynCount = 0;
     std::vector<float> tmpL, tmpR, wetBufL, wetBufR;
