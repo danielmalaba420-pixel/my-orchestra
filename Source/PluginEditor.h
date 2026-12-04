@@ -1,0 +1,78 @@
+#pragma once
+
+#include <juce_audio_utils/juce_audio_utils.h>
+#include "PluginProcessor.h"
+
+struct MOFonts
+{
+    juce::Typeface::Ptr title, titleItalic, ui, uiSemi;
+    MOFonts();
+    juce::Font make (const juce::Typeface::Ptr& tf, float h, float kern = 0.0f) const;
+};
+
+//==============================================================================
+class OrchestraKnob : public juce::Slider
+{
+public:
+    OrchestraKnob (const juce::Image& knobImage, bool big);
+    void paint (juce::Graphics&) override;
+    bool hitTest (int x, int y) override;
+    float ledAlpha = 1.0f;
+private:
+    juce::Image img; bool large;
+};
+
+//==============================================================================
+class MorePanel : public juce::Component
+{
+public:
+    explicit MorePanel (const MOFonts& f);
+    void paint (juce::Graphics&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void mouseMove (const juce::MouseEvent&) override;
+    std::function<void()> onClose;
+private:
+    const MOFonts& fonts;
+    struct Card { const char* name; const char* desc; juce::Image img; juce::Rectangle<float> r; };
+    std::vector<Card> cards;
+    juce::Rectangle<float> panel, closeBtn;
+    int hover = -1;
+};
+
+//==============================================================================
+class MyOrchestraEditor : public juce::AudioProcessorEditor, private juce::Timer
+{
+public:
+    explicit MyOrchestraEditor (MyOrchestraProcessor&);
+    ~MyOrchestraEditor() override;
+
+    void paint (juce::Graphics&) override;
+    void paintOverChildren (juce::Graphics&) override;
+    void resized() override;
+    void mouseUp (const juce::MouseEvent&) override;
+
+    // tests
+    void advanceForTests (float seconds, bool live);
+    void showMoreForTests() { more.setVisible (true); more.toFront (false); }
+
+private:
+    void timerCallback() override;
+    void drawStage (juce::Graphics&);
+    void drawLabels (juce::Graphics&);
+    juce::String stageLabel() const;
+
+    MyOrchestraProcessor& proc;
+    MOFonts fonts;
+    juce::Image chassis, stage, knobImg, legatoImg;
+    std::vector<std::unique_ptr<OrchestraKnob>> knobs;
+    std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>> attachments;
+    MorePanel more;
+
+    float anim = 0.0f;          // 0 = à l'arrêt, 1 = en lecture (fondu)
+    double t = 0.0;             // horloge des animations
+    double lastTick = 0.0;
+    float meter[16] {};
+    bool forcedLive = false, testMode = false;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MyOrchestraEditor)
+};

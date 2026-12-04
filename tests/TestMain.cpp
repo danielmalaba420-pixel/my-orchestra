@@ -1,0 +1,153 @@
+// Tests hors ligne : traitement d'un fichier WAV (avant/après), contrôles de sécurité, captures de l'interface.
+// usage : MyOrchestraTests <dossier de sortie> [entree.wav] [melodie.wav]
+#include "PluginProcessor.h"
+#include "PluginEditor.h"
+
+static void setP (MyOrchestraProcessor& p, const char* id, float v) { p.setParam (id, v); }
+
+static bool snapshot (MyOrchestraProcessor& proc, float tsec, bool live, bool morePanel, const juce::File& out)
+{
+    std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+    auto* me = dynamic_cast<MyOrchestraEditor*> (ed.get());
+    if (me == nullptr) return false;
+    me->advanceForTests (tsec, live);
+    if (morePanel) me->showMoreForTests();
+    auto img = me->createComponentSnapshot (me->getLocalBounds(), true, 1.0f);
+    juce::PNGImageFormat png;
+    out.deleteFile();
+    juce::FileOutputStream os (out);
+    return os.openedOk() && png.writeImageToStream (img, os);
+}
+
+static bool processFile (MyOrchestraProcessor& proc, const juce::File& in, const juce::File& out, float& peak, bool& finite)
+{
+    juce::AudioFormatManager fm; fm.registerBasicFormats();
+    std::unique_ptr<juce::AudioFormatReader> r (fm.createReaderFor (in));
+    if (! r) return false;
+    const int len = (int) r->lengthInSamples, sr = (int) r->sampleRate;
+    const int lat0 = 21000, tail = sr * 4;
+    juce::AudioBuffer<float> src (2, len); r->read (&src, 0, len, 0, true, true);
+    proc.setPlayConfigDetails (2, 2, sr, 512);
+    proc.prepareToPlay (sr, 512);
+    juce::Thread::sleep (400);   // la salle (convolution) se charge en arrière-plan
+    juce::MidiBuffer midi;
+    // amorce : quelques blocs de silence pour que la salle soit chargée
+    for (int b = 0; b < 40; ++b) { juce::AudioBuffer<float> z (2, 512); z.clear(); proc.processBlock (z, midi); juce::Thread::sleep (2); }
+    const int lat = proc.getLatencySamples();
+    juce::AudioBuffer<float> outBuf (2, len + tail + lat0);
+    outBuf.clear();
+    peak = 0; finite = true;
+    for (int pos = 0; pos < len + tail + lat; pos += 512)
+    {
+        juce::AudioBuffer<float> b (2, 512); b.clear();
+        for (int c = 0; c < 2; ++c)
+            for (int i = 0; i < 512; ++i) if (pos + i < len) b.setSample (c, i, src.getSample (c, pos + i));
+        proc.processBlock (b, midi);
+        for (int c = 0; c < 2; ++c)
+            for (int i = 0; i < 512; ++i)
+            {
+                const int o = pos + i - lat;
+                const float v = b.getSample (c, i);
+                if (! std::isfinite (v)) finite = false;
+                peak = juce::jmax (peak, std::abs (v));
+                if (o >= 0 && o < outBuf.getNumSamples()) outBuf.setSample (c, o, v);
+            }
+    }
+    out.deleteFile();
+    juce::WavAudioFormat wav;
+    std::unique_ptr<juce::AudioFormatWriter> w (wav.createWriterFor (new juce::FileOutputStream (out), sr, 2, 24, {}, 0));
+    return w && w->writeFromAudioSampleBuffer (outBuf, 0, len + tail);
+}
+
+int main (int argc, char** argv)
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+    const juce::File outDir (argc > 1 ? juce::String (argv[1]) : juce::String ("."));
+    outDir.createDirectory();
+    int failures = 0;
+    MyOrchestraProcessor proc;
+
+    // 1) chaque preset : un signal test, la sortie reste finie et raisonnable
+    for (int pr = 0; pr < 4; ++pr)
+    {
+        proc.applyPreset (pr);
+        proc.setPlayConfigDetails (2, 2, 48000.0, 512);
+        proc.prepareToPlay (48000.0, 512);
+        juce::Thread::sleep (300);
+        juce::MidiBuffer midi; float peak = 0; bool finite = true;
+        for (int b = 0; b < 400; ++b)
+        {
+            juce::AudioBuffer<float> buf (2, 512);
+            for (int i = 0; i < 512; ++i)
+            {
+                const float x = (b < 200) ? 0.3f * std::sin ((float) (b * 512 + i) * 0.0367f) : 0.0f;
+                buf.setSample (0, i, x); buf.setSample (1, i, x);
+            }
+            proc.processBlock (buf, midi);
+            for (int c = 0; c < 2; ++c) for (int i = 0; i < 512; ++i) { const float v = buf.getSample (c, i); if (! std::isfinite (v)) finite = false; peak = juce::jmax (peak, std::abs (v)); }
+        }
+        const bool ok = finite && peak > 0.01f && peak < 1.5f;
+        std::printf ("preset %-15s finite=%d peak=%.3f %s\n", MyOrchestraProcessor::presetNames()[pr].toRawUTF8(), (int) finite, peak, ok ? "OK" : "FAIL");
+        if (! ok) ++failures;
+    }
+
+    // 2) latence : 0 sans LEGATO, 0,35 s avec
+    {
+        setP (proc, "legato", 0.0f); proc.prepareToPlay (48000.0, 512);
+        const int l0 = proc.getLatencySamples();
+        setP (proc, "legato", 1.0f);
+        juce::MidiBuffer m; juce::AudioBuffer<float> b (2, 512); b.clear(); proc.processBlock (b, m);
+        const int l1 = proc.getLatencySamples();
+        const bool ok = l0 == 0 && l1 == 18240;
+        std::printf ("latence sans/avec LEGATO : %d / %d %s\n", l0, l1, ok ? "OK" : "FAIL");
+        if (! ok) ++failures;
+        setP (proc, "legato", 0.0f);
+    }
+
+    // 3) état sauvegardé / rechargé
+    {
+        proc.applyPreset (2); setP (proc, "legato", 1.0f);
+        juce::MemoryBlock mb; proc.getStateInformation (mb);
+        proc.applyPreset (0); setP (proc, "legato", 0.0f);
+        proc.setStateInformation (mb.getData(), (int) mb.getSize());
+        const bool ok = juce::roundToInt (proc.apvts.getRawParameterValue ("preset")->load()) == 2 && proc.apvts.getRawParameterValue ("legato")->load() > 0.5f;
+        std::printf ("etat sauvegarde : %s\n", ok ? "OK" : "FAIL");
+        if (! ok) ++failures;
+        proc.applyPreset (0); setP (proc, "legato", 0.0f);
+    }
+
+    // 4) fichiers audio de démonstration
+    if (argc > 2)
+    {
+        float peak; bool finite;
+        proc.applyPreset (0); setP (proc, "legato", 0.0f);
+        bool ok = processFile (proc, juce::File (juce::String (argv[2])), outDir.getChildFile ("apres.wav"), peak, finite);
+        std::printf ("rendu complet : %s peak=%.3f finite=%d\n", ok ? "OK" : "FAIL", peak, (int) finite);
+        if (! ok || ! finite) ++failures;
+        setP (proc, "legato", 1.0f);
+        ok = processFile (proc, juce::File (juce::String (argv[2])), outDir.getChildFile ("apres_legato.wav"), peak, finite);
+        std::printf ("rendu avec LEGATO : %s peak=%.3f finite=%d\n", ok ? "OK" : "FAIL", peak, (int) finite);
+        if (! ok || ! finite) ++failures;
+        if (argc > 3)
+        {
+            // LEGATO seul (MIX à 0 = son direct) sur la mélodie
+            setP (proc, "mix", 0.0f);
+            ok = processFile (proc, juce::File (juce::String (argv[3])), outDir.getChildFile ("melodie_legato.wav"), peak, finite);
+            const auto& lg = proc.getEngine().getLegato();
+            std::printf ("melodie LEGATO seul : %s onsets=%d pitched=%d notes=%d started=%d late=%d yin=%d/%d\n", ok ? "OK" : "FAIL", lg.dbgOnsets, lg.dbgPitched, lg.dbgNotes, lg.dbgStarted, lg.dbgLate, lg.dbgYinOk, lg.dbgYinAll);
+            setP (proc, "mix", 1.0f);
+        }
+        setP (proc, "legato", 0.0f);
+    }
+
+    // 5) captures de l'interface
+    proc.applyPreset (0);
+    if (! snapshot (proc, 0.0f, false, false, outDir.getChildFile ("ui-standby.png"))) ++failures;
+    if (! snapshot (proc, 5.3f, true, false, outDir.getChildFile ("ui-live.png"))) ++failures;
+    setP (proc, "legato", 1.0f); setP (proc, "ensemble", 0.0f);
+    if (! snapshot (proc, 9.1f, true, false, outDir.getChildFile ("ui-legato-quartet.png"))) ++failures;
+    if (! snapshot (proc, 2.0f, true, true, outDir.getChildFile ("ui-more.png"))) ++failures;
+
+    std::printf (failures == 0 ? "TOUT EST OK\n" : "%d ECHEC(S)\n", failures);
+    return failures == 0 ? 0 : 1;
+}

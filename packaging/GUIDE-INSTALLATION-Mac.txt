@@ -1,0 +1,77 @@
+My Orchestra 1.0.3 — Strings, réalisme orchestral
+Guide d'installation et de prise en main (Mac)
+Créé et développé par Daniel Malaba — Danova
+=====================================================
+
+COMPATIBILITÉ
+-------------
+- Mac Apple Silicon (M1, M2, M3, M4) et Mac Intel, macOS 10.15 ou plus récent
+- AU : Logic Pro, GarageBand, MainStage
+- VST3 : Ableton Live, Studio One, Cubase, Reaper, Bitwig, FL Studio…
+
+
+1. INSTALLER (2 minutes)
+------------------------
+1. Quittez votre logiciel de musique (Logic, Ableton…).
+2. Double-cliquez sur le fichier zip : un dossier « My Orchestra-Mac » apparaît.
+3. Double-cliquez sur « Installer My Orchestra.pkg ».
+4. Suivez l'installateur : Continuer › Accepter la licence › Installer
+   (le Mac demande votre mot de passe : c'est normal, comme pour tout plugin).
+5. Relancez votre logiciel de musique. C'est tout !
+
+SI LE MAC DIT « impossible d'ouvrir » / « Apple ne peut pas vérifier… »
+  a. Cliquez « OK » (ou « Terminé »).
+  b. Ouvrez Réglages Système › Confidentialité et sécurité.
+  c. Tout en bas, à côté de « Installer My Orchestra.pkg », cliquez « Ouvrir quand même »,
+     puis confirmez avec votre mot de passe.
+  d. L'installateur s'ouvre : continuez à l'étape 4.
+
+L'installateur remplace automatiquement toute ancienne version de My Orchestra.
+Les plugins sont installés pour tout le Mac :
+  /Library/Audio/Plug-Ins/Components  et  /Library/Audio/Plug-Ins/VST3
+
+
+2. OUVRIR My Orchestra
+------------------
+- Logic Pro : sur une piste (ou un bus d'effet), cliquez dans une case Audio FX, puis
+  Audio Units > Danova > My Orchestra.
+- Ableton, Studio One, Cubase, Reaper… : chargez « My Orchestra » (Danova) dans vos effets VST3.
+
+
+3. COMMENT ÇA MARCHE
+--------------------
+Mettez My Orchestra sur une piste de cordes (strings de Logic, Kontakt, n'importe quelle
+librairie, ou même un bounce audio). Il leur donne la vie d'un vrai orchestre.
+
+① CHOISIR UN PRESET
+   Flèches ◀ ▶ de l'écran en haut à droite :
+   CINEMATIC HALL, WARM CHAMBER, EPIC SCORE, INTIMATE ROOM.
+
+② CHOISIR LA TAILLE DE L'ENSEMBLE
+   QUARTET · 4, CHAMBER · 12 ou SYMPHONIC · 30 (en bas à gauche).
+
+③ AJUSTER AVEC LES BOUTONS
+   SECTION  — l'épaisseur du pupitre : plusieurs musiciens, chacun un peu décalé.
+   BREATH   — les attaques s'adoucissent et chaque note gonfle comme un archet.
+   VIBRATO  — un vibrato naturel et irrégulier.
+   HALL     — la salle de concert autour de l'orchestre.
+   TONE     — à gauche sombre et chaud, à droite clair et aérien.
+   BOW      — le mordant de l'archet sur les attaques.
+   MIX      — le dosage entre le son d'origine et My Orchestra.
+
+④ LEGATO (gros bouton rouge, éteint par défaut)
+   Relie les notes d'une mélodie comme un vrai violoniste : petit glissé, changement d'archet.
+   - À utiliser sur une piste de MÉLODIE (une note à la fois). Sur des accords, il ne fait rien.
+   - Il ajoute 0,38 seconde de latence : Logic la compense automatiquement en lecture.
+     Pour jouer en direct au clavier, laissez LEGATO éteint.
+
+ASTUCES
+- Double-clic sur un bouton : il revient à sa valeur de départ.
+- L'orchestre s'anime quand Logic est en lecture ou quand du son passe dans le plugin.
+- « MORE FROM DANOVA » en haut : découvrez les autres plugins Danova.
+
+
+LICENCE : voir le fichier « LICENCE - My Orchestra.txt » (2 ordinateurs maximum).
+Questions / assistance : danielmalaba420@gmail.com
+
+Merci d'avoir choisi My Orchestra !

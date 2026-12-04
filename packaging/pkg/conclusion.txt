@@ -1,0 +1,14 @@
+My Orchestra est installé !
+
+Relancez Logic Pro : My Orchestra se trouve dans
+  Audio FX › Audio Units › Danova › My Orchestra
+
+Dans les autres logiciels : cherchez « My Orchestra » dans vos effets VST3.
+
+Questions / assistance : danielmalaba420@gmail.com
+Merci d'avoir choisi My Orchestra !
+
+—
+
+My Orchestra is installed. Restart your DAW and look for My Orchestra
+(Logic: Audio FX › Audio Units › Danova › My Orchestra).

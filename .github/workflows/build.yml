@@ -1,0 +1,76 @@
+name: Build My Orchestra
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  mac:
+    name: macOS (Apple Silicon + Intel)
+    runs-on: macos-15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -B build -G Xcode -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build --config Release --target MYORCHESTRA_AU MYORCHESTRA_VST3 -- -quiet
+      - name: Validate the Audio Unit (same check as Logic Pro)
+        run: |
+          A=build/MYORCHESTRA_artefacts/Release
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "$A/AU/My Orchestra.component" ~/Library/Audio/Plug-Ins/Components/
+          codesign --force --deep --sign - ~/Library/Audio/Plug-Ins/Components/"My Orchestra.component"
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          auval -v aufx MyOr Dnva | tail -25
+          rm -rf ~/Library/Audio/Plug-Ins/Components/"My Orchestra.component"
+      - name: Sign (ad-hoc) and package
+        run: |
+          V=1.0.0
+          A=build/MYORCHESTRA_artefacts/Release
+          D="dist/My-Orchestra-Mac"
+          mkdir -p "$D"
+          cp -R "$A/AU/My Orchestra.component" "$A/VST3/My Orchestra.vst3" "$D/"
+          for b in "$D"/*; do codesign --force --deep --sign - "$b"; done
+          lipo -info "$D/My Orchestra.component/Contents/MacOS/My Orchestra"
+          mkdir -p pkgroot/Library/Audio/Plug-Ins/Components pkgroot/Library/Audio/Plug-Ins/VST3 pkgres
+          cp -R "$D/My Orchestra.component" pkgroot/Library/Audio/Plug-Ins/Components/
+          cp -R "$D/My Orchestra.vst3" pkgroot/Library/Audio/Plug-Ins/VST3/
+          pkgbuild --analyze --root pkgroot comp.plist
+          i=0; while /usr/libexec/PlistBuddy -c "Print :$i" comp.plist >/dev/null 2>&1; do
+            /usr/libexec/PlistBuddy -c "Delete :$i:BundleIsRelocatable" comp.plist 2>/dev/null || true
+            /usr/libexec/PlistBuddy -c "Add :$i:BundleIsRelocatable bool false" comp.plist; i=$((i+1)); done
+          pkgbuild --root pkgroot --component-plist comp.plist --identifier com.danova.myorchestra.pkg --version $V \
+                   --scripts packaging/pkg/scripts --install-location / myorchestra-core.pkg
+          sed "s/@VERSION@/$V/g" packaging/pkg/distribution.xml > distribution.xml
+          sed "s/@VERSION@/$V/g" packaging/pkg/welcome.txt > pkgres/welcome.txt
+          cp packaging/pkg/conclusion.txt pkgres/conclusion.txt
+          cp packaging/LICENCE-MY-ORCHESTRA.txt pkgres/licence.txt
+          productbuild --distribution distribution.xml --resources pkgres --package-path . "Installer My Orchestra.pkg"
+          cp Resources/icon/icon-1024.png /tmp/mo-icon.png
+          if sips -i /tmp/mo-icon.png >/dev/null && DeRez -only icns /tmp/mo-icon.png > /tmp/mo-icon.rsrc \
+             && Rez -append /tmp/mo-icon.rsrc -o "Installer My Orchestra.pkg" && SetFile -a C "Installer My Orchestra.pkg"; then
+            echo "Icone ajoutee a l'installateur"
+          else
+            echo "::warning::icone de l'installateur non ajoutee"
+          fi
+          rm -rf "$D"/*
+          mv "Installer My Orchestra.pkg" "$D/"
+          cp packaging/GUIDE-INSTALLATION-Mac.txt "$D/GUIDE D INSTALLATION.txt"
+          cp packaging/LICENCE-MY-ORCHESTRA.txt "$D/LICENCE - My Orchestra.txt"
+          cp Resources/icon/icon-1024.png "$D/My Orchestra icone.png"
+          ls -la "$D"
+          cd dist && ditto -c -k --sequesterRsrc --keepParent My-Orchestra-Mac My-Orchestra-$V-Mac.zip
+      - name: Publish to builds-mac branch
+        run: |
+          mkdir out && cp dist/My-Orchestra-1.0.0-Mac.zip out/ && cd out
+          echo "Commit ${GITHUB_SHA}" > BUILD.txt
+          git init -q && git checkout -q -b builds-mac && git add .
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Mac ${GITHUB_SHA::7}"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" builds-mac
