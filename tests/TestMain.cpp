@@ -98,8 +98,8 @@ int main (int argc, char** argv)
         setP (proc, "legato", 1.0f);
         juce::MidiBuffer m; juce::AudioBuffer<float> b (2, 512); b.clear(); proc.processBlock (b, m);
         const int l1 = proc.getLatencySamples();
-        const bool ok = l0 == 0 && l1 == 18240;
-        std::printf ("latence sans/avec LEGATO : %d / %d %s\n", l0, l1, ok ? "OK" : "FAIL");
+        const bool ok = l0 == 0 && l1 == 0;
+        std::printf ("latence sans/avec LEGATO (doit etre 0) : %d / %d %s\n", l0, l1, ok ? "OK" : "FAIL");
         if (! ok) ++failures;
         setP (proc, "legato", 0.0f);
     }
@@ -134,7 +134,7 @@ int main (int argc, char** argv)
             setP (proc, "mix", 0.0f);
             ok = processFile (proc, juce::File (juce::String (argv[3])), outDir.getChildFile ("melodie_legato.wav"), peak, finite);
             const auto& lg = proc.getEngine().getLegato();
-            std::printf ("melodie LEGATO seul : %s onsets=%d pitched=%d notes=%d started=%d late=%d yin=%d/%d\n", ok ? "OK" : "FAIL", lg.dbgOnsets, lg.dbgPitched, lg.dbgNotes, lg.dbgStarted, lg.dbgLate, lg.dbgYinOk, lg.dbgYinAll);
+            std::printf ("melodie LEGATO seul : %s attaques=%d parHauteur=%d liees=%d lachees=%d\n", ok ? "OK" : "FAIL", lg.dbgOnsets, lg.dbgPitchTrig, lg.dbgLinked, lg.dbgReleased);
             setP (proc, "mix", 1.0f);
         }
         setP (proc, "legato", 0.0f);

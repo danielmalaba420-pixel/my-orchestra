@@ -52,7 +52,8 @@ librairie, ou même un bounce audio). Il leur donne la vie d'un vrai orchestre.
 
 ③ AJUSTER AVEC LES BOUTONS
    SECTION  — l'épaisseur du pupitre : plusieurs musiciens, chacun un peu décalé.
-   BREATH   — les attaques s'adoucissent et chaque note gonfle comme un archet.
+   BREATH   — les attaques s'adoucissent, chaque note gonfle comme un archet, le timbre
+              s'éclaircit quand vous jouez fort, et la fin des notes s'éteint naturellement.
    VIBRATO  — un vibrato naturel et irrégulier.
    HALL     — la salle de concert autour de l'orchestre.
    TONE     — à gauche sombre et chaud, à droite clair et aérien.
@@ -62,8 +63,8 @@ librairie, ou même un bounce audio). Il leur donne la vie d'un vrai orchestre.
 ④ LEGATO (gros bouton rouge, éteint par défaut)
    Relie les notes d'une mélodie comme un vrai violoniste : petit glissé, changement d'archet.
    - À utiliser sur une piste de MÉLODIE (une note à la fois). Sur des accords, il ne fait rien.
-   - Il ajoute 0,38 seconde de latence : Logic la compense automatiquement en lecture.
-     Pour jouer en direct au clavier, laissez LEGATO éteint.
+   - Version 1.1 : AUCUNE latence. Il réagit tout de suite, même en jouant en direct au clavier.
+   - Jouez les notes liées (sans trou entre elles) : c'est là qu'il fait le plus d'effet.
 
 ASTUCES
 - Double-clic sur un bouton : il revient à sa valeur de départ.

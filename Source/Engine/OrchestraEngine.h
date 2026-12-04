@@ -90,260 +90,68 @@ struct DelayLine
 };
 
 //==============================================================================
-// LEGATO : relie les notes d'une ligne mélodique directement dans l'audio.
-// Le signal est retardé de kLook ; l'analyse regarde en avance, repère chaque nouvelle
-// note et sa hauteur, puis remplace son attaque par un glissé humain depuis la note précédente.
-class Legato
+// Queue de relâchement : quand une note s'arrête net (fin de note MIDI), l'archet
+// ne s'arrête jamais net dans la réalité. On prolonge la fin en douceur.
+class ReleaseTail
 {
 public:
     void prepare (double sampleRate)
     {
         sr = (float) sampleRate;
-        look = (int) std::round (0.38 * sampleRate);
-        ringSize = 1; while (ringSize < (int) (2.5 * sampleRate)) ringSize <<= 1;
-        ring[0].assign ((size_t) ringSize, 0.0f); ring[1].assign ((size_t) ringSize, 0.0f);
-        mono.assign ((size_t) ringSize, 0.0f);
-        frame = 2048; hop = 256;
-        yinBuf.assign ((size_t) frame, 0.0f);
-        lp.set (3, sampleRate, 2600.0, 0.0);
+        size = 1; while (size < (int) (0.5 * sampleRate)) size <<= 1;
+        for (auto& r : ring) r.assign ((size_t) size, 0.0f);
         reset();
     }
-    void reset()
-    {
-        std::fill (ring[0].begin(), ring[0].end(), 0.0f); std::fill (ring[1].begin(), ring[1].end(), 0.0f);
-        std::fill (mono.begin(), mono.end(), 0.0f);
-        n = 0; envFast = envSlow = 0; lastOnset = -1000000; hopCount = 0;
-        curPitch = 0; curPitchSince = 0; pendingOnset = -1; active = false; lp.reset();
-        planned.clear();
-        dbgYinOk = dbgYinAll = dbgOnsets = dbgPitched = dbgNotes = dbgStarted = dbgLate = 0;
-    }
-    int latency() const { return look; }
-    int dbgYinOk = 0, dbgYinAll = 0, dbgOnsets = 0, dbgPitched = 0, dbgNotes = 0, dbgStarted = 0, dbgLate = 0;
+    void reset() { for (auto& r : ring) std::fill (r.begin(), r.end(), 0.0f); n = 0; env = peak = 0; active = false; lp.reset(); }
+    int dbgTails = 0;
 
-    // traite un bloc en place ; amount 0..1 (réglage interne fixe à 0.7 pour la v1)
-    void process (float* L, float* R, int num, float amount)
+    inline void tick (float& l, float& r, float amount)
     {
-        for (int i = 0; i < num; ++i)
+        ring[0][(size_t) (n & (size - 1))] = l; ring[1][(size_t) (n & (size - 1))] = r;
+        const float a = 0.5f * (std::abs (l) + std::abs (r));
+        env += (a > env ? 0.05f : 0.004f) * (a - env);          // suit vite les chutes
+        peak += (env > peak ? 0.01f : 0.00025f) * (env - peak);  // mémoire du niveau tenu
+        if (! active && amount > 0.0f && peak > 0.004f && env < 0.22f * peak && n - lastTail > (long long) (0.15f * sr))
         {
-            const int wi = (int) (n & (ringSize - 1));
-            ring[0][(size_t) wi] = L[i]; ring[1][(size_t) wi] = R[i];
-            const float m = 0.5f * (L[i] + R[i]);
-            mono[(size_t) wi] = m;
-            analyse (m, amount);
-
-            // sortie retardée
-            const long long t = n - look;
-            float oL = 0, oR = 0;
-            if (t >= 0) { oL = sample (0, t); oR = sample (1, t); }
-            if (active && t >= tr.start && t < tr.end) renderTransition (t, oL, oR);
-            else if (active && t >= tr.end) active = false;
-            if (! active) startNextIfDue (t);
-            L[i] = oL; R[i] = oR;
-            ++n;
+            active = true; t0 = n; lastTail = n; ++dbgTails;
+            srcEnd = n - (long long) (0.03f * sr); srcStart = srcEnd - (long long) (0.12f * sr);
+            pos = (double) (srcEnd - srcStart); level = peak * 0.0f + 1.0f;
+            decay = std::exp (-1.0f / ((0.25f + 0.45f * amount) * sr));
+            gain = 0.55f * amount;
         }
+        if (active)
+        {
+            const double len = (double) (srcEnd - srcStart);
+            double q = std::fmod (pos, 2.0 * len); if (q > len) q = 2.0 * len - q;
+            const long long i = srcStart + (long long) q;
+            float tl = ring[0][(size_t) (i & (size - 1))], tr = ring[1][(size_t) (i & (size - 1))];
+            pos += 1.0;
+            // le son qui s'éteint s'assombrit un peu, comme un archet qui quitte la corde
+            tl = lp.tick (tl, 0); tr = lp.tick (tr, 1);
+            const float k = (float) (n - t0);
+            const float fade = juce::jmin (1.0f, k / (0.01f * sr));
+            level *= decay;
+            l += tl * gain * level * fade; r += tr * gain * level * fade;
+            if (level < 0.002f || env > 0.6f * peak) active = false;   // fini, ou une nouvelle note joue
+        }
+        ++n;
     }
+    void setDamping (double sampleRate) { lp.set (3, sampleRate, 3500.0, 0.0); }
 
 private:
-    struct Transition
-    {
-        long long start = 0, gEnd = 0, end = 0, srcStart = 0, srcEnd = 0;
-        int G = 1, X = 1;
-        float semis = 0, over = 0, shape = 2, depth = 0.18f;
-        double pos = 0;
-    };
-    struct Pending { long long onset; float semis; float amount; };
-
-    float sr = 48000; int look = 16800, ringSize = 1 << 17, frame = 2048, hop = 256;
-    std::vector<float> ring[2], mono, yinBuf;
-    long long n = 0;
-    float envFast = 0, envSlow = 0; long long lastOnset = -1000000;
-    int hopCount = 0;
-    float curPitch = 0, candPitch = 0; int candCount = 0; long long curPitchSince = 0, lastGoodTime = -1000000, lastPitchChange = -1000000;
-    std::vector<float> newNotePitches;
-    long long pendingOnset = -1; float prevPitchAtOnset = 0;
-    std::vector<Transition> planned;
-    Transition tr; bool active = false;
+    float sr = 48000; int size = 1 << 15;
+    std::vector<float> ring[2];
+    long long n = 0, t0 = 0, lastTail = -1000000, srcStart = 0, srcEnd = 0;
+    double pos = 0;
+    float env = 0, peak = 0, level = 0, decay = 0.999f, gain = 0;
+    bool active = false;
     Biquad lp;
-    std::mt19937 rng { 3 };
-
-    inline float sample (int ch, long long t) const { return ring[(size_t) ch][(size_t) (t & (ringSize - 1))]; }
-
-    float uni (float a, float b) { return std::uniform_real_distribution<float> (a, b) (rng); }
-
-    void analyse (float m, float amount)
-    {
-        const float a = std::abs (m);
-        envFast += (a > envFast ? 0.02f : 0.0012f) * (a - envFast);
-        envSlow += (a > envSlow ? 0.0007f : 0.00008f) * (a - envSlow);
-        if (envFast > 1.7f * envSlow + 1.0e-4f && n - lastOnset > (long long) (0.2f * sr))
-        {
-            lastOnset = n; ++dbgOnsets;
-            pendingOnset = n;                 // la hauteur de la nouvelle note sera mesurée 70 ms plus tard
-            prevPitchAtOnset = (curPitch > 0 && n - curPitchSince > (long long) (0.12f * sr)) ? curPitch : 0.0f;
-            newNotePitches.clear();
-        }
-        if (++hopCount >= hop)
-        {
-            hopCount = 0;
-            const float p = yin();
-            ++dbgYinAll; if (p > 0) ++dbgYinOk;
-            if (p > 0)
-            {
-                lastGoodTime = n;
-                if (curPitch <= 0) { curPitch = p; curPitchSince = n; candPitch = 0; }
-                else if (std::abs (12.0f * std::log2 (p / curPitch)) > 0.6f)
-                {
-                    // nouvelle hauteur : confirmée sur deux mesures de suite
-                    if (candPitch > 0 && std::abs (12.0f * std::log2 (p / candPitch)) < 0.5f) ++candCount; else { candPitch = p; candCount = 1; }
-                    if (candCount >= 3)
-                    {
-                        const float semis = std::round (12.0f * std::log2 (p / curPitch));
-                        const bool stablePrev = n - curPitchSince > (long long) (0.12f * sr);
-                        if (stablePrev && std::abs (semis) >= 1.0f && std::abs (semis) <= 12.0f)
-                        {
-                            planned.push_back (plan ({ n - (long long) (frame / 2 + 3 * hop), semis, amount }));
-                            ++dbgNotes;
-                            lastPitchChange = n;
-                        }
-                        curPitch = p; curPitchSince = n; candPitch = 0; candCount = 0;
-                    }
-                }
-                else { candPitch = 0; candCount = 0; }
-            }
-            else if (n - lastGoodTime > (long long) (0.15f * sr)) { curPitch = 0; curPitchSince = n; }
-
-            if (pendingOnset >= 0)
-            {
-                const long long since = n - pendingOnset;
-                if (since >= (long long) (0.03f * sr) && p > 0) newNotePitches.push_back (p);
-                if (since >= (long long) (0.085f * sr))
-                {
-                    if (! newNotePitches.empty()) ++dbgPitched;
-                    if (! newNotePitches.empty() && prevPitchAtOnset > 0)
-                    {
-                        std::sort (newNotePitches.begin(), newNotePitches.end());
-                        const float pn = newNotePitches[newNotePitches.size() / 2];
-                        const float semis = std::round (12.0f * std::log2 (pn / prevPitchAtOnset));
-                        // note répétée (même hauteur) : simple changement d'archet relié
-                        if (semis == 0.0f && n - lastPitchChange > (long long) (0.2f * sr)) { planned.push_back (plan ({ pendingOnset, 0.0f, amount })); ++dbgNotes; }
-                    }
-                    pendingOnset = -1;
-                    newNotePitches.clear();
-                }
-            }
-        }
-    }
-
-    // YIN monophonique : renvoie 0 si le son n'est pas une note seule et nette (accord, bruit, silence)
-    float yin()
-    {
-        const int W = frame / 2;
-        const long long base = n - frame;
-        if (base < 0) return 0;
-        float energy = 0;
-        for (int i = 0; i < frame; ++i) { yinBuf[(size_t) i] = mono[(size_t) ((base + i) & (ringSize - 1))]; energy += yinBuf[(size_t) i] * yinBuf[(size_t) i]; }
-        if (energy / (float) frame < 1.0e-6f) return 0;
-        const int tauMin = (int) (sr / 1400.0f), tauMax = juce::jmin (W - 2, (int) (sr / 160.0f));
-        float run = 0; int best = -1; float bestVal = 1;
-        std::vector<float>& d = scratch; d.assign ((size_t) tauMax + 2, 0.0f);
-        for (int tau = 1; tau <= tauMax + 1; ++tau)
-        {
-            float s = 0;
-            for (int j = 0; j < W; j += 2) { const float df = yinBuf[(size_t) j] - yinBuf[(size_t) (j + tau)]; s += df * df; }
-            run += s;
-            d[(size_t) tau] = run > 0 ? s * (float) tau / run : 1.0f;
-        }
-        for (int tau = tauMin; tau <= tauMax; ++tau)
-            if (d[(size_t) tau] < 0.32f) { while (tau + 1 <= tauMax && d[(size_t) (tau + 1)] < d[(size_t) tau]) ++tau; best = tau; bestVal = d[(size_t) tau]; break; }
-        if (best < 0 || bestVal > 0.32f) return 0;
-        const float a0 = d[(size_t) (best - 1)], a1 = d[(size_t) best], a2 = d[(size_t) (best + 1)];
-        const float den = a0 - 2 * a1 + a2;
-        const float t = best + (std::abs (den) > 1e-9f ? 0.5f * (a0 - a2) / den : 0.0f);
-        return sr / t;
-    }
-    std::vector<float> scratch;
-
-    Transition plan (const Pending& p)
-    {
-        const float a = p.amount;
-        const float ab = std::abs (p.semis);
-        float gl;
-        if (ab == 0) gl = 0;
-        else if (ab <= 2) gl = uni (0.035f, 0.06f);
-        else { gl = (0.05f + 0.028f * ab) * uni (0.8f, 1.2f); if (uni (0, 1) < 0.35f) gl *= 0.55f; }
-        gl = juce::jmin (0.16f, gl * (0.4f + 0.9f * a));
-        Transition x;
-        x.G = juce::jmax (1, (int) (gl * sr));
-        x.shape = uni (1.5f, 2.4f);
-        x.over = (p.semis == 0 ? 0.0f : (p.semis > 0 ? 1.0f : -1.0f)) * uni (0.08f, 0.16f);
-        x.semis = p.semis;
-        x.X = (int) (uni (0.07f, 0.1f) * sr);
-        x.depth = uni (0.12f, 0.25f);
-        x.gEnd = p.onset + (long long) (uni (-0.03f, 0.01f) * sr);
-        const int H = (int) (0.035f * sr);
-        x.start = x.gEnd - x.G - (long long) (0.05f * sr);
-        x.end = x.gEnd + H + x.X;
-        x.srcStart = p.onset - (long long) (0.45f * sr);
-        x.srcEnd = p.onset - (long long) (0.02f * sr);
-        x.pos = (double) (x.start - x.srcStart);
-        return x;
-    }
-
-    void startNextIfDue (long long t)
-    {
-        while (! planned.empty())
-        {
-            std::sort (planned.begin(), planned.end(), [] (const Transition& a, const Transition& b) { return a.start < b.start; });
-            const Transition& x = planned.front();
-            if (x.start < t) { planned.erase (planned.begin()); ++dbgLate; continue; }   // trop tard : la note reste telle quelle
-            if (x.start > t) return;                                                      // pas encore
-            tr = x; active = true; ++dbgStarted;
-            planned.erase (planned.begin());
-            return;
-        }
-    }
-
-    // lecture « ping-pong » de la fin de la note précédente
-    float srcAt (int ch, double pos) const
-    {
-        const double len = (double) (tr.srcEnd - tr.srcStart);
-        double p = std::fmod (pos, 2.0 * len); if (p < 0) p += 2.0 * len;
-        if (p > len) p = 2.0 * len - p;
-        const double abs = (double) tr.srcStart + p;
-        const long long i = (long long) std::floor (abs); const float f = (float) (abs - (double) i);
-        return sample (ch, i) * (1.0f - f) + sample (ch, i + 1) * f;
-    }
-
-    void renderTransition (long long t, float& oL, float& oR)
-    {
-        const long long k = t - tr.start;
-        const long long g0 = tr.gEnd - tr.G - tr.start;
-        float semi;
-        if (k < g0) semi = 0;
-        else if (k < g0 + tr.G) semi = (tr.semis + tr.over) * std::pow ((float) (k - g0) / (float) tr.G, tr.shape);
-        else semi = tr.semis + tr.over * std::exp (-(float) (k - g0 - tr.G) / (0.03f * sr));
-        const float rate = std::pow (2.0f, semi / 12.0f);
-        float sL = srcAt (0, tr.pos), sR = srcAt (1, tr.pos);
-        tr.pos += rate;
-
-        // changement d'archet : un peu plus doux et plus sombre autour de la liaison
-        const long long span = juce::jmax ((long long) tr.G, (long long) (0.06f * sr));
-        const long long c0 = (tr.gEnd - tr.start) - span, c1 = (tr.gEnd - tr.start) + (long long) (0.035f * sr);
-        float win = 0;
-        if (k >= c0 && k < c1) win = std::sin (kPi * (float) (k - c0) / (float) (c1 - c0));
-        const float dL = lp.tick (sL, 0), dR = lp.tick (sR, 1);
-        sL = (sL * (1 - 0.6f * win) + dL * 0.6f * win) * (1 - tr.depth * win);
-        sR = (sR * (1 - 0.6f * win) + dR * 0.6f * win) * (1 - tr.depth * win);
-
-        const long long L = tr.end - tr.start;
-        const int fin = (int) (0.012f * sr);
-        float w = 1;
-        if (k < fin) w = (float) k / (float) fin;
-        if (k >= L - tr.X) { const float c = std::cos (0.5f * kPi * (float) (k - (L - tr.X)) / (float) tr.X); w *= c * c; }
-        oL = sL * w + oL * (1 - w);
-        oR = sR * w + oR * (1 - w);
-    }
 };
+
+#include "LegatoRT.h"
+
+// passe-tout du 1er ordre : change la phase sans changer le timbre (décorrèle les musiciens)
+struct Allpass1 { float g = 0.5f, z = 0; inline float tick (float x) { const float y = -g * x + z; z = x + g * y; return y; } };
 
 //==============================================================================
 class Engine
@@ -353,9 +161,15 @@ public:
     {
         sr = sampleRate;
         for (auto& d : dly) d.prepare ((int) (0.08 * sr) + 8);
-        vib.prepare ((int) (0.02 * sr) + 8);
+        vib.prepare ((int) (0.02 * sr) + 8); vibL.prepare ((int) (0.02 * sr) + 8);
         legato.prepare (sampleRate);
-        for (int v = 0; v < kVoices; ++v) { drift[(size_t) v] = SmoothNoise ((unsigned) (100 + v)); drift[(size_t) v].setRate (0.25f + 0.08f * (float) v, (float) sr); }
+        tail.prepare (sampleRate); tail.setDamping (sampleRate);
+        for (int v = 0; v < kVoices; ++v)
+        {
+            drift[(size_t) v] = SmoothNoise ((unsigned) (100 + v)); drift[(size_t) v].setRate (0.18f + 0.07f * (float) v, (float) sr);
+            ap[(size_t) v][0].g = 0.35f + 0.08f * (float) v; ap[(size_t) v][1].g = -0.25f - 0.06f * (float) v;
+            voiceLp[(size_t) v] = 1.0f - std::exp (-2.0f * kPi * (float) (5200.0 + 900.0 * ((v * 7) % 5)) / (float) sr);
+        }
         vibNoise = SmoothNoise (7); vibNoise.setRate (0.7f, (float) sr);
         bowBand.set (4, sr, 3200.0, 0.0, 0.9);
         tmpL.assign ((size_t) maxBlock, 0.0f); tmpR.assign ((size_t) maxBlock, 0.0f);
@@ -368,9 +182,11 @@ public:
     void reset()
     {
         for (auto& d : dly) d.reset();
-        vib.reset(); legato.reset();
-        for (auto* b : { &lowS, &midP, &highS, &bowBand, &hallLow }) b->reset();
-        envFast = envSlow = 0; gain = 1; vibPhase = 0;
+        vib.reset(); vibL.reset(); legato.reset(); tail.reset();
+        for (auto* b : { &lowS, &midP, &highS, &bowBand, &hallLow, &dynShelf }) b->reset();
+        for (auto& v : ap) for (auto& x : v) x.z = 0;
+        for (auto& s : voiceState) s = 0;
+        envFast = envSlow = longAvg = 0; gain = 1; vibPhase = 0; dynCount = 0;
         conv.reset();
     }
 
@@ -380,7 +196,7 @@ public:
         params = p;
         if (toneChanged)
         {
-            // TONE 0 = sombre et chaud, 0.5 = réglage de la démo, 1 = clair et aérien
+            // TONE 0 = sombre et chaud, 0.5 = équilibré, 1 = clair et aérien
             const double t = (double) p.tone - 0.5;
             lowS.set (1, sr, 220.0, 2.0 - 3.0 * t);
             midP.set (0, sr, 3200.0, -2.5 - 3.0 * t, 1.0);
@@ -389,7 +205,7 @@ public:
         hallLow.set (1, sr, 300.0, -2.0);
     }
     const Params& getParams() const { return params; }
-    int latency() const { return params.legato ? legato.latency() : 0; }
+    int latency() const { return 0; }    // v1.1 : plus aucune latence, même avec LEGATO
 
     void process (float* L, float* R, int num)
     {
@@ -399,12 +215,13 @@ public:
         if (p.legato) legato.process (L, R, num, 0.7f);
 
         const int nv = p.ensemble == 0 ? 2 : (p.ensemble == 1 ? 4 : 6);
-        const float secGain = 0.10f + 0.20f * p.section;
+        const float secGain = 0.12f + 0.24f * p.section;
         const float spread = 0.35f + 0.6f * p.section;
         const float minGain = 1.0f - 0.45f * p.breath;
         const float swellLen = (0.25f + 0.35f * p.breath) * (float) sr;
-        const float vibDepth = p.vibrato * 0.00018f * (float) sr;    // jusqu'à ~±12 cents
+        const float vibDepth = p.vibrato * 0.00016f * (float) sr;    // jusqu'à ~±11 cents
         const float vibInc = 2.0f * kPi * 5.2f / (float) sr;
+        const float tailAmt = 0.35f * p.breath + 0.35f * p.hall;
 
         for (int i = 0; i < num; ++i)
         {
@@ -417,6 +234,7 @@ public:
             const float a = 0.5f * (std::abs (xl) + std::abs (xr));
             envFast += (a > envFast ? 0.02f : 0.001f) * (a - envFast);
             envSlow += (a > envSlow ? 0.0008f : 0.0001f) * (a - envSlow);
+            longAvg += 0.00002f * (envSlow - longAvg);
             if (envFast > 1.6f * envSlow + 1.0e-4f && sinceOnset > 0.25f * (float) sr) sinceOnset = 0;
             float target = 1.0f;
             if (sinceOnset < swellLen) target = minGain + (1 - minGain) * (0.5f - 0.5f * std::cos (kPi * sinceOnset / swellLen));
@@ -424,31 +242,49 @@ public:
             gain += 0.004f * (target - gain);
             xl *= gain; xr *= gain;
 
+            // TIMBRE VIVANT : comme de vraies cordes, le son s'éclaircit quand le jeu monte
+            // et s'adoucit quand il baisse (pas seulement plus fort / moins fort)
+            if (++dynCount >= 32)
+            {
+                dynCount = 0;
+                const float ratio = (envSlow + 1.0e-4f) / (longAvg + 1.0e-4f);
+                const float db = juce::jlimit (-3.5f, 3.5f, 5.0f * std::log10 (ratio) * 2.0f) * (0.4f + 0.8f * p.breath);
+                dynShelf.set (2, sr, 4500.0, db, 0.6);
+            }
+            xl = dynShelf.tick (xl, 0); xr = dynShelf.tick (xr, 1);
+
             // BOW : un peu de mordant d'archet sur les attaques (sans bruit ajouté)
             const float bite = juce::jmax (0.0f, envFast - envSlow) / (envSlow + 1.0e-3f);
             const float bw = p.bow * 0.9f * juce::jmin (1.0f, bite);
             xl += bw * bowBand.tick (xl, 0);
             xr += bw * bowBand.tick (xr, 1);
 
-            // VIBRATO : léger, irrégulier (pas une sinusoïde parfaite)
-            const float m = 0.5f * (xl + xr);
-            vib.push (m);
-            vibPhase += vibInc * (1.0f + 0.15f * vibNoise.next());
-            if (vibPhase > 2 * kPi) vibPhase -= 2 * kPi;
-            const float vd = 4.0f + vibDepth * (1.0f + std::sin (vibPhase));
-            const float vibOut = vib.read (vd) - vib.read (4.0f + vibDepth);   // composante modulée seule
-            xl += vibOut * p.vibrato; xr += vibOut * p.vibrato;
+            // VIBRATO : vraie modulation de hauteur, irrégulière (moins de 0,5 ms de retard)
+            {
+                vibPhase += vibInc * (1.0f + 0.15f * vibNoise.next());
+                if (vibPhase > 2 * kPi) vibPhase -= 2 * kPi;
+                const float vd = 2.0f + vibDepth * (1.0f + std::sin (vibPhase));
+                vibL.push (xl); vib.push (xr);
+                xl = vibL.read (vd); xr = vib.read (vd);
+            }
 
-            // SECTION : plusieurs musiciens, chacun un peu décalé et un peu moins juste
+            // QUEUES DE RELÂCHEMENT : la fin des notes s'éteint comme un archet qui quitte la corde
+            tail.tick (xl, xr, tailAmt);
+
+            // SECTION : plusieurs musiciens, chacun un peu décalé, un peu moins juste,
+            // et avec son propre instrument (phase et timbre différents : pas d'effet chorus)
             float sl = 0, sr2 = 0;
             const float mm = 0.5f * (xl + xr);
             for (int v = 0; v < nv; ++v)
             {
                 auto& d = dly[(size_t) v];
                 d.push (mm);
-                const float base = (14.0f + 6.0f * (float) v + 2.0f * std::sin ((float) v * 1.7f)) * 0.001f * (float) sr;
-                const float mod = drift[(size_t) v].next() * 0.0006f * (float) sr;
-                const float y = d.read (base + mod);
+                const float base = (11.0f + 5.5f * (float) v + 2.0f * std::sin ((float) v * 1.7f)) * 0.001f * (float) sr;
+                const float mod = drift[(size_t) v].next() * 0.00045f * (float) sr;
+                float y = d.read (base + mod);
+                y = ap[(size_t) v][1].tick (ap[(size_t) v][0].tick (y));
+                voiceState[(size_t) v] += voiceLp[(size_t) v] * (y - voiceState[(size_t) v]);
+                y = voiceState[(size_t) v];
                 const float pan = (nv == 1 ? 0.0f : -1.0f + 2.0f * (float) v / (float) (nv - 1)) * spread;
                 const float ang = (pan + 1.0f) * kPi * 0.25f;
                 sl += y * std::cos (ang); sr2 += y * std::sin (ang);
@@ -459,7 +295,7 @@ public:
         }
 
         // HALL : salle de concert (convolution stéréo)
-        for (int i = 0; i < num; ++i) { wetBufL[(size_t) i] = 0.5f * (tmpL[(size_t) i] + 0.5f * (tmpL[(size_t) i] + tmpR[(size_t) i])); wetBufR[(size_t) i] = 0.5f * (tmpR[(size_t) i] + 0.5f * (tmpL[(size_t) i] + tmpR[(size_t) i])); }
+        for (int i = 0; i < num; ++i) { const float m = 0.5f * (tmpL[(size_t) i] + tmpR[(size_t) i]); wetBufL[(size_t) i] = 0.5f * (tmpL[(size_t) i] + m); wetBufR[(size_t) i] = 0.5f * (tmpR[(size_t) i] + m); }
         float* chans[2] = { wetBufL.data(), wetBufR.data() };
         juce::dsp::AudioBlock<float> blk (chans, 2, (size_t) num);
         juce::dsp::ProcessContextReplacing<float> ctx (blk);
@@ -470,26 +306,29 @@ public:
             const float hl = hallLow.tick (wetBufL[(size_t) i], 0), hr = hallLow.tick (wetBufR[(size_t) i], 1);
             const float yl = tmpL[(size_t) i] * dryG + hl * wet;
             const float yr = tmpR[(size_t) i] * dryG + hr * wet;
-            // MIX + gain de compensation doux
-            L[i] = (1 - p.mix) * L[i] + p.mix * yl * 0.82f;
-            R[i] = (1 - p.mix) * R[i] + p.mix * yr * 0.82f;
+            L[i] = (1 - p.mix) * L[i] + p.mix * yl * 0.80f;
+            R[i] = (1 - p.mix) * R[i] + p.mix * yr * 0.80f;
         }
     }
 
     double getSampleRate() const { return sr; }
-    const Legato& getLegato() const { return legato; }
+    const LegatoRT& getLegato() const { return legato; }
+    const ReleaseTail& getTail() const { return tail; }
 
 private:
     static constexpr int kVoices = 6;
     double sr = 48000;
     Params params;
-    std::array<DelayLine, kVoices> dly; DelayLine vib;
+    std::array<DelayLine, kVoices> dly; DelayLine vib, vibL;
     std::array<SmoothNoise, kVoices> drift; SmoothNoise vibNoise;
-    Biquad lowS, midP, highS, bowBand, hallLow;
-    float envFast = 0, envSlow = 0, gain = 1, sinceOnset = 1.0e9f, vibPhase = 0;
+    std::array<std::array<Allpass1, 2>, kVoices> ap; std::array<float, kVoices> voiceLp {}, voiceState {};
+    Biquad lowS, midP, highS, bowBand, hallLow, dynShelf;
+    float envFast = 0, envSlow = 0, longAvg = 0, gain = 1, sinceOnset = 1.0e9f, vibPhase = 0;
+    int dynCount = 0;
     std::vector<float> tmpL, tmpR, wetBufL, wetBufR;
     juce::dsp::Convolution conv { juce::dsp::Convolution::NonUniform { 512 } };
-    Legato legato;
+    LegatoRT legato;
+    ReleaseTail tail;
 
     void buildHall()
     {
