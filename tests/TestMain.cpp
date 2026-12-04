@@ -59,9 +59,59 @@ static bool processFile (MyOrchestraProcessor& proc, const juce::File& in, const
     return w && w->writeFromAudioSampleBuffer (outBuf, 0, len + tail);
 }
 
+// rendu d'un vrai enregistrement + ses notes MIDI (comme dans Logic quand le plugin voit les touches)
+static int renderWithMidi (const char* wavPath, const char* jsonPath, const char* outPath, float legato, float mix, double secPerBeat)
+{
+    MyOrchestraProcessor proc;
+    juce::AudioFormatManager fm; fm.registerBasicFormats();
+    std::unique_ptr<juce::AudioFormatReader> r (fm.createReaderFor (juce::File (juce::String (wavPath))));
+    if (! r) return 1;
+    const int len = (int) r->lengthInSamples, sr = (int) r->sampleRate;
+    juce::AudioBuffer<float> src (2, len); r->read (&src, 0, len, 0, true, true);
+    auto json = juce::JSON::parse (juce::File (juce::String (jsonPath)));
+    struct E { int pos, note, vel; bool on; };
+    std::vector<E> ev;
+    for (auto& e : *json.getArray())
+    {
+        const double s = e[0], d = e[1]; const int note = e[2], vel = e[3];
+        ev.push_back ({ (int) (s * secPerBeat * sr), note, vel, true });
+        ev.push_back ({ (int) ((s + d) * secPerBeat * sr), note, 0, false });
+    }
+    std::sort (ev.begin(), ev.end(), [] (const E& a, const E& b) { return a.pos != b.pos ? a.pos < b.pos : (! a.on && b.on); });
+    proc.applyPreset (0);
+    auto setP = [&] (const char* id, float v) { auto* prm = proc.apvts.getParameter (id); prm->setValueNotifyingHost (prm->convertTo0to1 (v)); };
+    setP ("legato", legato); setP ("mix", mix);
+    proc.setPlayConfigDetails (2, 2, sr, 512); proc.prepareToPlay (sr, 512);
+    juce::Thread::sleep (400);
+    juce::AudioBuffer<float> out (2, len);
+    size_t k = 0;
+    for (int pos = 0; pos < len; pos += 512)
+    {
+        const int nb = juce::jmin (512, len - pos);
+        juce::AudioBuffer<float> b (2, nb);
+        for (int c = 0; c < 2; ++c) b.copyFrom (c, 0, src, c, pos, nb);
+        juce::MidiBuffer mb;
+        while (k < ev.size() && ev[k].pos < pos + nb)
+        {
+            const auto& e = ev[k++];
+            mb.addEvent (e.on ? juce::MidiMessage::noteOn (1, e.note, (juce::uint8) e.vel) : juce::MidiMessage::noteOff (1, e.note), juce::jmax (0, e.pos - pos));
+        }
+        proc.processBlock (b, mb);
+        for (int c = 0; c < 2; ++c) out.copyFrom (c, pos, b, c, 0, nb);
+    }
+    const auto& lm = proc.getEngine().getLegatoMidi();
+    std::printf ("MIDI : notes=%d glissandos=%d\n", lm.dbgNotes, lm.dbgGlides);
+    const juce::File o { juce::String (outPath) }; o.deleteFile();
+    juce::WavAudioFormat wav;
+    std::unique_ptr<juce::AudioFormatWriter> w (wav.createWriterFor (new juce::FileOutputStream (o), sr, 2, 24, {}, 0));
+    return w && w->writeFromAudioSampleBuffer (out, 0, len) ? 0 : 1;
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
+    if (argc > 1 && juce::String (argv[1]) == "--midi" && argc >= 8)
+        return renderWithMidi (argv[2], argv[3], argv[4], (float) std::atof (argv[5]), (float) std::atof (argv[6]), std::atof (argv[7]));
     const juce::File outDir (argc > 1 ? juce::String (argv[1]) : juce::String ("."));
     outDir.createDirectory();
     int failures = 0;

@@ -28,7 +28,7 @@ jobs:
           cp -R "$A/AU/My Orchestra.component" ~/Library/Audio/Plug-Ins/Components/
           codesign --force --deep --sign - ~/Library/Audio/Plug-Ins/Components/"My Orchestra.component"
           killall -9 AudioComponentRegistrar 2>/dev/null || true
-          auval -v aufx MyOr Dnva | tail -25
+          auval -v aumf MyOr Dnva | tail -25
           rm -rf ~/Library/Audio/Plug-Ins/Components/"My Orchestra.component"
       - name: Sign (ad-hoc) and package
         run: |

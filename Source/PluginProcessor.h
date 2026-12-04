@@ -18,7 +18,7 @@ public:
     bool hasEditor() const override { return true; }
 
     const juce::String getName() const override { return "My Orchestra"; }
-    bool acceptsMidi() const override { return false; }
+    bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 4.0; }
@@ -49,6 +49,7 @@ private:
 
     mo::Engine engine;
     std::atomic<float>* p[11] {};
+    std::vector<mo::MidiNote> midiEvents;
     std::atomic<bool> animating { false };
     std::atomic<float> level { 0.0f };
     int quietSamples = 1 << 30;

@@ -73,6 +73,7 @@ mo::Params MyOrchestraProcessor::readParams() const
 
 void MyOrchestraProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
+    midiEvents.reserve (512);
     engine.prepare (sampleRate, juce::jmax (samplesPerBlock, 512));
     engine.setParams (readParams(), true);
     lastLatency = engine.latency();
@@ -99,7 +100,7 @@ void MyOrchestraProcessor::applyPreset (int index)
     setParam ("ensemble", (float) pr.ensemble);
 }
 
-void MyOrchestraProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+void MyOrchestraProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals noDenormals;
     const int n = buffer.getNumSamples();
@@ -113,7 +114,15 @@ void MyOrchestraProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     engine.setParams (readParams());
     const int lat = engine.latency();
     if (lat != lastLatency) { lastLatency = lat; setLatencySamples (lat); }
-    engine.process (buffer.getWritePointer (0), buffer.getWritePointer (1), n);
+    // les touches jouées (note exacte + force de frappe), quand Logic envoie le MIDI au plugin
+    midiEvents.clear();
+    for (const auto meta : midi)
+    {
+        const auto m = meta.getMessage();
+        if (m.isNoteOn()) midiEvents.push_back ({ meta.samplePosition, m.getNoteNumber(), m.getVelocity(), true });
+        else if (m.isNoteOff()) midiEvents.push_back ({ meta.samplePosition, m.getNoteNumber(), 0, false });
+    }
+    engine.process (buffer.getWritePointer (0), buffer.getWritePointer (1), n, midiEvents);
 
     bool playing = false;
     if (auto* ph = getPlayHead())

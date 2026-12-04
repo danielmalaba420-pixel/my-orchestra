@@ -19,6 +19,7 @@ struct Params
     float hall = 0.65f, tone = 0.5f, bow = 0.25f, mix = 1.0f;
     int ensemble = 2;      // 0 = quatuor, 1 = chambre, 2 = symphonique
     float legato = 0.0f;   // 0 = éteint, 1 = maximum
+    float glide = 0.5f;    // vitesse du glissé
     bool swell = false;
 };
 
@@ -151,6 +152,7 @@ private:
 };
 
 #include "LegatoRT.h"
+#include "LegatoMidi.h"
 
 // passe-tout du 1er ordre : change la phase sans changer le timbre (décorrèle les musiciens)
 struct Allpass1 { float g = 0.5f, z = 0; inline float tick (float x) { const float y = -g * x + z; z = x + g * y; return y; } };
@@ -164,7 +166,7 @@ public:
         sr = sampleRate;
         for (auto& d : dly) d.prepare ((int) (0.08 * sr) + 8);
         vib.prepare ((int) (0.02 * sr) + 8); vibL.prepare ((int) (0.02 * sr) + 8);
-        legato.prepare (sampleRate);
+        legato.prepare (sampleRate); legMidi.prepare (sampleRate);
         tail.prepare (sampleRate); tail.setDamping (sampleRate);
         for (int v = 0; v < kVoices; ++v)
         {
@@ -185,7 +187,7 @@ public:
     void reset()
     {
         for (auto& d : dly) d.reset();
-        vib.reset(); vibL.reset(); legato.reset(); tail.reset();
+        vib.reset(); vibL.reset(); legato.reset(); legMidi.reset(); tail.reset(); midiAge = 1LL << 40;
         for (auto* b : { &lowS, &midP, &highS, &bowBand, &hallLow, &dynShelf }) b->reset();
         for (auto& v : ap) for (auto& x : v) x.z = 0;
         for (auto& s : voiceState) s = 0;
@@ -210,12 +212,16 @@ public:
     const Params& getParams() const { return params; }
     int latency() const { return 0; }    // v1.1 : plus aucune latence, même avec LEGATO
 
-    void process (float* L, float* R, int num)
+    void process (float* L, float* R, int num, const std::vector<MidiNote>& midi = {})
     {
         if (num > (int) tmpL.size()) { tmpL.resize ((size_t) num); tmpR.resize ((size_t) num); wetBufL.resize ((size_t) num); wetBufR.resize ((size_t) num); }
         const Params& p = params;
 
-        if (p.legato > 0.001f) legato.process (L, R, num, p.legato);
+        // LEGATO : avec les touches (MIDI) si Logic les envoie, sinon il devine à l'oreille
+        if (! midi.empty()) midiAge = 0; else midiAge += num;
+        const bool useMidi = midiAge < (long long) (30.0 * sr);
+        if (useMidi) legMidi.process (L, R, num, midi, p.legato, p.glide);
+        else if (p.legato > 0.001f) legato.process (L, R, num, p.legato);
 
         const int nv = p.ensemble == 0 ? 2 : (p.ensemble == 1 ? 4 : 6);
         const float secGainT = 0.12f + 0.24f * p.section;
@@ -260,12 +266,12 @@ public:
             // se pose, puis respire lentement (comme les cordes d'une musique de film)
             if (p.swell)
             {
-                if (sinceOnset == 0.0f) swellNov = juce::jmax (0.35f, novelty);
+                if (sinceOnset == 0.0f) swellNov = juce::jmax (0.7f, novelty);
                 const float ts = sinceOnset / (float) sr;
                 float sg;
-                if (ts < 1.1f) { const float u = ts / 1.1f; const float s0 = 1.0f - 0.40f * swellNov; sg = s0 + (1.12f - s0) * u * u * (3 - 2 * u); }
-                else if (ts < 2.6f) { const float u = (ts - 1.1f) / 1.5f; sg = 1.12f - 0.12f * u * u * (3 - 2 * u); }
-                else sg = 1.0f + 0.06f * std::sin (2 * kPi * 0.17f * (ts - 2.6f)) * juce::jmin (1.0f, (ts - 2.6f) / 2.0f);
+                if (ts < 1.4f) { const float u = ts / 1.4f; const float s0 = 1.0f - 0.68f * swellNov; sg = s0 + (1.22f - s0) * u * u * (3 - 2 * u); }
+                else if (ts < 2.9f) { const float u = (ts - 1.4f) / 1.5f; sg = 1.22f - 0.16f * u * u * (3 - 2 * u); }
+                else sg = 1.06f + 0.10f * std::sin (2 * kPi * 0.17f * (ts - 2.9f)) * juce::jmin (1.0f, (ts - 2.9f) / 2.0f);
                 swellTarget = sg;
             }
             else swellTarget = 1.0f;
@@ -279,7 +285,7 @@ public:
                 dynCount = 0;
                 const float ratio = (envSlow + 1.0e-4f) / (longAvg + 1.0e-4f);
                 const float db = juce::jlimit (-3.5f, 3.5f, 5.0f * std::log10 (ratio) * 2.0f) * (0.4f + 0.8f * p.breath);
-                const float swDb = 9.0f * std::log10 (juce::jmax (0.3f, swellGain));   // le crescendo éclaircit aussi le son
+                const float swDb = 14.0f * std::log10 (juce::jmax (0.3f, swellGain));   // le crescendo éclaircit aussi le son
 
                 dynShelf.set (2, sr, 4500.0, db + swDb, 0.6);
             }
@@ -355,6 +361,7 @@ public:
 
     double getSampleRate() const { return sr; }
     const LegatoRT& getLegato() const { return legato; }
+    const LegatoMidi& getLegatoMidi() const { return legMidi; }
     const ReleaseTail& getTail() const { return tail; }
 
 private:
@@ -373,6 +380,8 @@ private:
     std::vector<float> tmpL, tmpR, wetBufL, wetBufR;
     juce::dsp::Convolution conv { juce::dsp::Convolution::NonUniform { 512 } };
     LegatoRT legato;
+    LegatoMidi legMidi;
+    long long midiAge = 1LL << 40;
     ReleaseTail tail;
 
     void buildHall()
