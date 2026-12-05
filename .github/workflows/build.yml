@@ -35,7 +35,7 @@ jobs:
           rm -rf ~/Library/Audio/Plug-Ins/Components/"My Orchestra.component" ~/Library/Audio/Plug-Ins/Components/"My Orchestra KEYS.component"
       - name: Sign (ad-hoc) and package
         run: |
-          V=1.3.1
+          V=1.3.2
           A=build/MYORCHESTRA_artefacts/Release
           D="dist/My-Orchestra-Mac"
           mkdir -p "$D"
@@ -73,7 +73,7 @@ jobs:
           cd dist && ditto -c -k --sequesterRsrc --keepParent My-Orchestra-Mac My-Orchestra-$V-Mac.zip
       - name: Publish to builds-mac branch
         run: |
-          mkdir out && cp dist/My-Orchestra-1.3.1-Mac.zip out/ && cd out
+          mkdir out && cp dist/My-Orchestra-1.3.2-Mac.zip out/ && cd out
           echo "Commit ${GITHUB_SHA}" > BUILD.txt
           git init -q && git checkout -q -b builds-mac && git add .
           git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Mac ${GITHUB_SHA::7}"
@@ -85,7 +85,7 @@ jobs:
     permissions:
       contents: write
     env:
-      VERSION: 1.3.1
+      VERSION: 1.3.2
     steps:
       - uses: actions/checkout@v4
       - name: Configure

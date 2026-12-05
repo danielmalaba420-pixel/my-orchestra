@@ -2,7 +2,7 @@
 ; Construit par GitHub Actions :  ISCC /DAppVersion=1.3.1 /DArtDir=<artefacts My Orchestra> /DKeysDir=<artefacts KEYS> /DOutDir=<dist> MyOrchestra.iss
 
 #ifndef AppVersion
-  #define AppVersion "1.3.1"
+  #define AppVersion "1.3.2"
 #endif
 
 [Setup]
