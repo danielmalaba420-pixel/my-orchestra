@@ -21,6 +21,12 @@ struct Params
     float legato = 0.0f;   // 0 = éteint, 1 = maximum
     float glide = 0.5f;    // vitesse du glissé
     bool swell = false;
+    // page JEU
+    float swellDepth = 0.6f, swellTime = 0.5f, vibDelay = 0.5f, vibSpeed = 0.45f, dynamics = 0.5f;
+    // page SCÈNE
+    float position = 0.5f, depth = 0.35f, width = 0.7f, humanize = 0.5f, life = 0.5f;
+    // page TIMBRE
+    float body = 0.3f, warmth = 0.5f, air = 0.4f, smooth = 0.35f;
 };
 
 //==============================================================================
@@ -176,6 +182,7 @@ public:
         }
         vibNoise = SmoothNoise (7); vibNoise.setRate (0.7f, (float) sr);
         lifeNoise = SmoothNoise (11); lifeNoise.setRate (0.6f, (float) sr);
+        lifeNoise2 = SmoothNoise (13); lifeNoise2.setRate (0.35f, (float) sr);
         bowBand.set (4, sr, 3200.0, 0.0, 0.9);
         tmpL.assign ((size_t) maxBlock, 0.0f); tmpR.assign ((size_t) maxBlock, 0.0f);
         wetBufL.assign ((size_t) maxBlock, 0.0f); wetBufR.assign ((size_t) maxBlock, 0.0f);
@@ -188,7 +195,8 @@ public:
     {
         for (auto& d : dly) d.reset();
         vib.reset(); vibL.reset(); legato.reset(); legMidi.reset(); tail.reset(); midiAge = 1LL << 40;
-        for (auto* b : { &lowS, &midP, &highS, &bowBand, &hallLow, &dynShelf }) b->reset();
+        for (auto* b : { &lowS, &midP, &highS, &bowBand, &hallLow, &dynShelf, &bodyA, &bodyB, &bodyC, &bodyD, &warmS, &airS, &smoothP, &depthLp }) b->reset();
+        for (auto& c : itd) for (auto& x : c) x = 0;
         for (auto& v : ap) for (auto& x : v) x.z = 0;
         for (auto& s : voiceState) s = 0;
         envFast = envSlow = longAvg = 0; gain = 1; swellGain = swellTarget = 1; vibPhase = 0; dynCount = 0;
@@ -208,6 +216,23 @@ public:
             highS.set (2, sr, 10000.0, 2.5 + 7.0 * t);
         }
         hallLow.set (1, sr, 300.0, -2.0);
+        if (force || timbreKey != p.body + 3.1f * p.warmth + 7.3f * p.air + 13.7f * p.smooth + 29.3f * p.depth)
+        {
+            timbreKey = p.body + 3.1f * p.warmth + 7.3f * p.air + 13.7f * p.smooth + 29.3f * p.depth;
+            // BODY : résonances du bois (modes du corps d'un violon + « colline du chevalet »)
+            bodyA.set (0, sr, 280.0, 5.0 * p.body, 3.0);
+            bodyB.set (0, sr, 470.0, 3.5 * p.body, 4.0);
+            bodyC.set (0, sr, 1050.0, -2.5 * p.body, 1.5);
+            bodyD.set (0, sr, 2700.0, 3.0 * p.body, 1.2);
+            // WARMTH : rondeur dans le bas-médium
+            warmS.set (1, sr, 190.0, (p.warmth - 0.5) * 8.0);
+            // AIR : brillance tout en haut (au-delà de 11 kHz)
+            airS.set (2, sr, 11500.0, (p.air - 0.4) * 10.0);
+            // SMOOTH : enlève la dureté « synthé » vers 3-4 kHz typique des samples
+            smoothP.set (0, sr, 3400.0, -9.0 * p.smooth, 1.6);
+            // DEPTH : plus on recule dans la salle, plus les aigus directs s'atténuent
+            depthLp.set (3, sr, 19000.0 - 13000.0 * p.depth, 0.0, 0.6);
+        }
     }
     const Params& getParams() const { return params; }
     int latency() const { return 0; }    // v1.1 : plus aucune latence, même avec LEGATO
@@ -229,7 +254,7 @@ public:
         const float minGain = 1.0f - 0.45f * p.breath;
         const float swellLen = (0.25f + 0.35f * p.breath) * (float) sr;
         const float vibDepth = p.vibrato * 0.00016f * (float) sr;    // jusqu'à ~±11 cents
-        const float vibInc = 2.0f * kPi * 5.2f / (float) sr;
+        const float vibInc = 2.0f * kPi * (4.6f + 2.0f * p.vibSpeed) / (float) sr;
         const float tailAmt = 0.35f * p.breath + 0.35f * p.hall;
 
         for (int i = 0; i < num; ++i)
@@ -238,6 +263,9 @@ public:
             // TONE
             xl = highS.tick (midP.tick (lowS.tick (xl, 0), 0), 0);
             xr = highS.tick (midP.tick (lowS.tick (xr, 1), 1), 1);
+            // TIMBRE (page 4)
+            xl = smoothP.tick (airS.tick (warmS.tick (bodyD.tick (bodyC.tick (bodyB.tick (bodyA.tick (xl, 0), 0), 0), 0), 0), 0), 0);
+            xr = smoothP.tick (airS.tick (warmS.tick (bodyD.tick (bodyC.tick (bodyB.tick (bodyA.tick (xr, 1), 1), 1), 1), 1), 1), 1);
 
             // BREATH : chaque nouvelle attaque est adoucie puis gonfle comme un archet
             const float a = 0.5f * (std::abs (xl) + std::abs (xr));
@@ -259,7 +287,7 @@ public:
             }
             sinceOnset += 1.0f;
             gain += 0.004f * (target - gain);
-            const float life = 1.0f + 0.05f * p.breath * lifeNoise.next();   // ±0,4 dB qui bouge doucement, comme un vrai archet
+            const float life = 1.0f + 0.10f * p.life * lifeNoise.next();   // LIFE : le son tenu bouge doucement, comme un vrai archet (pas une boucle figée)
             xl *= gain * life; xr *= gain * life;
 
             // SWELL : chaque note tenue part un peu en retrait, gonfle jusqu'à un sommet,
@@ -269,9 +297,11 @@ public:
                 if (sinceOnset == 0.0f) swellNov = juce::jmax (0.7f, novelty);
                 const float ts = sinceOnset / (float) sr;
                 float sg;
-                if (ts < 1.4f) { const float u = ts / 1.4f; const float s0 = 1.0f - 0.68f * swellNov; sg = s0 + (1.22f - s0) * u * u * (3 - 2 * u); }
-                else if (ts < 2.9f) { const float u = (ts - 1.4f) / 1.5f; sg = 1.22f - 0.16f * u * u * (3 - 2 * u); }
-                else sg = 1.06f + 0.10f * std::sin (2 * kPi * 0.17f * (ts - 2.9f)) * juce::jmin (1.0f, (ts - 2.9f) / 2.0f);
+                const float rise = 0.5f + 2.2f * p.swellTime, settle = rise + 1.5f;
+                const float dip = (0.25f + 0.6f * p.swellDepth) * swellNov;
+                if (ts < rise) { const float u = ts / rise; const float s0 = 1.0f - dip; sg = s0 + (1.22f - s0) * u * u * (3 - 2 * u); }
+                else if (ts < settle) { const float u = (ts - rise) / 1.5f; sg = 1.22f - 0.16f * u * u * (3 - 2 * u); }
+                else sg = 1.06f + 0.10f * std::sin (2 * kPi * 0.17f * (ts - settle)) * juce::jmin (1.0f, (ts - settle) / 2.0f);
                 swellTarget = sg;
             }
             else swellTarget = 1.0f;
@@ -284,7 +314,8 @@ public:
             {
                 dynCount = 0;
                 const float ratio = (envSlow + 1.0e-4f) / (longAvg + 1.0e-4f);
-                const float db = juce::jlimit (-3.5f, 3.5f, 5.0f * std::log10 (ratio) * 2.0f) * (0.4f + 0.8f * p.breath);
+                const float db = juce::jlimit (-6.0f, 6.0f, 10.0f * std::log10 (ratio) * (0.3f + 1.7f * p.dynamics)) * (0.5f + 0.6f * p.breath)
+                               + 1.5f * p.life * lifeNoise2.next();
                 const float swDb = 14.0f * std::log10 (juce::jmax (0.3f, swellGain));   // le crescendo éclaircit aussi le son
 
                 dynShelf.set (2, sr, 4500.0, db + swDb, 0.6);
@@ -302,7 +333,7 @@ public:
                 vibPhase += vibInc * (1.0f + 0.15f * vibNoise.next());
                 if (vibPhase > 2 * kPi) vibPhase -= 2 * kPi;
                 const float tsv = sinceOnset / (float) sr;
-                const float u = juce::jlimit (0.0f, 1.0f, (tsv - 0.12f) / 0.55f);
+                const float u = juce::jlimit (0.0f, 1.0f, (tsv - (0.03f + 0.35f * p.vibDelay)) / (0.2f + 0.8f * p.vibDelay));
                 const float rampT = 1.0f - novelty * (1.0f - u * u * (3 - 2 * u));
                 vibRamp += 0.002f * (rampT - vibRamp);
                 const float vd = 2.0f + vibDepth * vibRamp * (1.0f + std::sin (vibPhase));
@@ -321,10 +352,11 @@ public:
             {
                 auto& d = dly[(size_t) v];
                 d.push (mm);
-                const float base = (11.0f + 5.5f * (float) v + 2.0f * std::sin ((float) v * 1.7f)) * 0.001f * (float) sr;
+                const float hum = 0.35f + 1.3f * p.humanize;
+                const float base = (8.0f + (3.0f + 5.5f * (float) v + 2.0f * std::sin ((float) v * 1.7f)) * hum) * 0.001f * (float) sr;
                 vPh[(size_t) v] += 2.0f * kPi * (4.7f + 0.37f * (float) v) / (float) sr;
                 if (vPh[(size_t) v] > 2 * kPi) vPh[(size_t) v] -= 2 * kPi;
-                const float mod = drift[(size_t) v].next() * 0.00045f * (float) sr
+                const float mod = drift[(size_t) v].next() * 0.00045f * hum * (float) sr
                                 + p.vibrato * vibRamp * (0.00007f * (float) sr) * (1.0f + std::sin (vPh[(size_t) v]));
                 float y = d.read (base + mod);
                 y = ap[(size_t) v][1].tick (ap[(size_t) v][0].tick (y));
@@ -336,8 +368,22 @@ public:
             }
             sSec += 0.002f * (secGainT - sSec);
             const float norm = sSec * std::sqrt (4.0f / (float) nv);
-            tmpL[(size_t) i] = xl + sl * norm;
-            tmpR[(size_t) i] = xr + sr2 * norm;
+            float ol = xl + sl * norm, orr = xr + sr2 * norm;
+            // DEPTH : on recule dans la salle (moins de son direct, moins d'aigus)
+            ol = depthLp.tick (ol, 0); orr = depthLp.tick (orr, 1);
+            // POSITION : place du pupitre sur scène (gauche = violons, droite = violoncelles)
+            // balance à puissance constante + léger retard de l'oreille la plus loin (effet de précédence)
+            const float pos = 2.0f * p.position - 1.0f;
+            const float gl = std::sqrt (juce::jlimit (0.0f, 1.0f, 0.5f - 0.5f * pos)) * 1.4142f, gr = std::sqrt (juce::jlimit (0.0f, 1.0f, 0.5f + 0.5f * pos)) * 1.4142f;
+            itd[0][(size_t) (itdW & 127)] = ol; itd[1][(size_t) (itdW & 127)] = orr;
+            const int dd = (int) (std::abs (pos) * 0.0006f * (float) sr);
+            if (pos > 0) ol = itd[0][(size_t) ((itdW - dd) & 127)]; else if (pos < 0) orr = itd[1][(size_t) ((itdW - dd) & 127)];
+            ++itdW;
+            const float pl = (pos > 0 ? ol * (1.0f - 0.5f * pos) : ol + (-pos) * 0.5f * orr) * 0.5f * (gl + 1.0f);
+            const float pr = (pos < 0 ? orr * (1.0f + 0.5f * pos) : orr + pos * 0.5f * ol) * 0.5f * (gr + 1.0f);
+            const float dist = 1.0f - 0.45f * p.depth;
+            tmpL[(size_t) i] = pl * dist;
+            tmpR[(size_t) i] = pr * dist;
         }
 
         // HALL : salle de concert (convolution stéréo)
@@ -346,14 +392,18 @@ public:
         juce::dsp::AudioBlock<float> blk (chans, 2, (size_t) num);
         juce::dsp::ProcessContextReplacing<float> ctx (blk);
         conv.process (ctx);
-        const float wetT = 1.35f * p.hall, dryT = 1.0f - 0.25f * p.hall;
+        const float wetT = 1.35f * p.hall * (0.85f + 0.6f * p.depth), dryT = 1.0f - 0.25f * p.hall;
+        const float sideG = 0.25f + 1.05f * p.width;
         for (int i = 0; i < num; ++i)
         {
             sWet += 0.002f * (wetT - sWet); sDry += 0.002f * (dryT - sDry); sMix += 0.002f * (p.mix - sMix);
             const float wet = sWet, dryG = sDry;
             const float hl = hallLow.tick (wetBufL[(size_t) i], 0), hr = hallLow.tick (wetBufR[(size_t) i], 1);
-            const float yl = tmpL[(size_t) i] * dryG + hl * wet;
-            const float yr = tmpR[(size_t) i] * dryG + hr * wet;
+            float yl = tmpL[(size_t) i] * dryG + hl * wet;
+            float yr = tmpR[(size_t) i] * dryG + hr * wet;
+            // WIDTH : largeur stéréo
+            const float mid = 0.5f * (yl + yr), side = 0.5f * (yl - yr) * sideG;
+            yl = mid + side; yr = mid - side;
             L[i] = (1 - sMix) * L[i] + sMix * yl * 0.80f;
             R[i] = (1 - sMix) * R[i] + sMix * yr * 0.80f;
         }
@@ -372,6 +422,10 @@ private:
     std::array<SmoothNoise, kVoices> drift; std::array<float, kVoices> vPh { 0.0f, 1.1f, 2.3f, 3.7f, 4.4f, 5.6f }; SmoothNoise vibNoise;
     std::array<std::array<Allpass1, 2>, kVoices> ap; std::array<float, kVoices> voiceLp {}, voiceState {};
     Biquad lowS, midP, highS, bowBand, hallLow, dynShelf;
+    Biquad bodyA, bodyB, bodyC, bodyD, warmS, airS, smoothP, depthLp;
+    float timbreKey = -1.0f;
+    float itd[2][128] {}; int itdW = 0;
+    SmoothNoise lifeNoise2 { 13 };
     float swellGain = 1, swellTarget = 1, swellNov = 1, novelty = 1;
     float sMix = 1, sSec = 0.3f, sWet = 0.8f, sDry = 0.85f, vibRamp = 1;
     SmoothNoise lifeNoise { 11 };

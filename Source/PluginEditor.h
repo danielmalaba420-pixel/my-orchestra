@@ -39,6 +39,9 @@ private:
     int hover = -1;
 };
 
+struct Realism { float score = 100.0f; juce::String tip; };
+Realism computeRealism (const juce::AudioProcessorValueTreeState&);
+
 //==============================================================================
 class MyOrchestraEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
@@ -54,6 +57,7 @@ public:
     // tests
     void advanceForTests (float seconds, bool live);
     void showMoreForTests() { more.setVisible (true); more.toFront (false); }
+    void setPage (int p);
 
 private:
     void timerCallback() override;
@@ -64,7 +68,8 @@ private:
     MyOrchestraProcessor& proc;
     MOFonts fonts;
     juce::Image chassis, stage, knobImg, legatoImg;
-    std::vector<std::unique_ptr<OrchestraKnob>> knobs;
+    std::vector<std::unique_ptr<OrchestraKnob>> knobs, pageKnobs;
+    int page = 0;
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>> attachments;
     MorePanel more;
 

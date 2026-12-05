@@ -62,15 +62,27 @@ librairie, ou même un bounce audio). Il leur donne la vie d'un vrai orchestre.
    MIX      — le dosage entre le son d'origine et My Orchestra.
 
 ④ LEGATO (molette, 0 % = éteint par défaut)
-   Fait un vrai glissando de violoniste, mais SEULEMENT quand vous frappez la touche fort.
+   Fait un vrai glissando de violoniste, SEULEMENT quand vous frappez la touche fort.
    Les notes jouées normalement restent comme elles sont. Plus vous frappez fort, plus le glissé est marqué.
-   - Plus la molette est haute, moins il faut frapper fort pour le déclencher.
-   - Aucune latence : il réagit tout de suite, même en jouant en direct.
-   - Sur une piste de MÉLODIE (une note à la fois), notes liées sans trou. Sur des accords, il ne fait rien.
+   Plus la molette est haute, moins il faut frapper fort pour le déclencher. Aucune latence.
+
+   ★ POUR UN LEGATO PRÉCIS : ajoutez « My Orchestra KEYS » (installé avec le plugin)
+     1. Sur la piste de cordes, cliquez sur le slot « MIDI FX » (au-dessus de l'instrument).
+     2. Choisissez Audio Units > Danova > My Orchestra KEYS.
+     3. Ouvrez My Orchestra, page JEU : le voyant « KEYS CONNECTÉ » s'allume (vert).
+     KEYS ne change rien aux notes : il montre seulement à My Orchestra quelle touche vous jouez
+     et avec quelle force. Sans KEYS, LEGATO devine à l'oreille (moins précis).
+     Plusieurs pistes de cordes ? Donnez à chaque paire KEYS / My Orchestra son propre LIEN (A, B, C, D).
 
 ⑤ SWELL (gros bouton rouge, éteint par défaut)
    Chaque note tenue part un peu en retrait, gonfle jusqu'à un sommet, puis respire doucement,
    comme les cordes d'une musique de film. Cliquez pour l'allumer ou l'éteindre.
+
+⑥ PAGES JEU / SCÈNE / TIMBRE (onglets en haut de la fenêtre de la salle)
+   JEU    : vitesse du glissé, profondeur et durée du SWELL, arrivée et vitesse du vibrato, timbre qui suit la force.
+   SCÈNE  : place de l'orchestre (gauche/droite), distance, largeur, musiciens plus ou moins ensemble, vie des notes tenues.
+   TIMBRE : bois de l'instrument, chaleur, air, douceur (enlève la dureté des samples vers 3 kHz).
+   La barre RÉALISME vous dit si vos réglages sonnent comme un vrai orchestre, et quoi corriger.
 
 ASTUCES
 - Double-clic sur un bouton : il revient à sa valeur de départ.

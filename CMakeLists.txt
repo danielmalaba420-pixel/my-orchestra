@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(MYORCHESTRA VERSION 1.2.0 LANGUAGES C CXX)
+project(MYORCHESTRA VERSION 1.3.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -44,7 +44,7 @@ juce_add_plugin(MYORCHESTRA
     IS_MIDI_EFFECT FALSE
     EDITOR_WANTS_KEYBOARD_FOCUS FALSE
     COPY_PLUGIN_AFTER_BUILD FALSE
-    AU_MAIN_TYPE kAudioUnitType_MusicEffect
+    AU_MAIN_TYPE kAudioUnitType_Effect
     VST3_CATEGORIES Fx
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/Resources/icon/icon-1024.png"
     ICON_SMALL "${CMAKE_CURRENT_SOURCE_DIR}/Resources/icon/icon-1024.png"
@@ -66,6 +66,32 @@ endif()
 
 target_link_libraries(MYORCHESTRA
     PRIVATE MyOrchestraData juce::juce_audio_utils juce::juce_dsp
+    PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags juce::juce_recommended_warning_flags)
+
+# My Orchestra KEYS : petit plugin MIDI FX qui montre les touches jouées à My Orchestra
+juce_add_plugin(MYORCHKEYS
+    COMPANY_NAME "Danova"
+    BUNDLE_ID "com.danova.myorchestra.keys"
+    PLUGIN_MANUFACTURER_CODE Dnva
+    PLUGIN_CODE MyOK
+    FORMATS ${MO_FORMATS}
+    PRODUCT_NAME "My Orchestra KEYS"
+    IS_SYNTH FALSE
+    NEEDS_MIDI_INPUT TRUE
+    NEEDS_MIDI_OUTPUT TRUE
+    IS_MIDI_EFFECT TRUE
+    COPY_PLUGIN_AFTER_BUILD FALSE
+    AU_MAIN_TYPE kAudioUnitType_MIDIProcessor
+    VST3_CATEGORIES Fx
+    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/Resources/icon/icon-1024.png"
+    DESCRIPTION "My Orchestra KEYS - shows your keys to My Orchestra, by Danova")
+target_sources(MYORCHKEYS PRIVATE Source/Keys/KeysProcessor.cpp)
+target_include_directories(MYORCHKEYS PRIVATE Source)
+target_compile_definitions(MYORCHKEYS PUBLIC ${MO_DEFS})
+if(MSVC)
+    target_compile_options(MYORCHKEYS PRIVATE /utf-8)
+endif()
+target_link_libraries(MYORCHKEYS PRIVATE juce::juce_audio_utils
     PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags juce::juce_recommended_warning_flags)
 
 # Outil de test (Linux) : rendu audio hors ligne + capture de l'interface

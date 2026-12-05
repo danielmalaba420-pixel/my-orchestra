@@ -5,6 +5,13 @@ using APVTS = juce::AudioProcessorValueTreeState;
 
 namespace
 {
+struct PageParam { const char* id; const char* name; float def; };
+const PageParam kPage[15] = {
+    { "glide", "Glide Speed", 0.5f }, { "swelldepth", "Swell Depth", 0.6f }, { "swelltime", "Swell Time", 0.5f },
+    { "vibdelay", "Vibrato Delay", 0.5f }, { "vibspeed", "Vibrato Speed", 0.45f }, { "dynamics", "Dynamics", 0.5f },
+    { "position", "Position", 0.5f }, { "depth", "Depth", 0.35f }, { "width", "Width", 0.7f },
+    { "humanize", "Humanize", 0.5f }, { "life", "Life", 0.5f },
+    { "body", "Body", 0.3f }, { "warmth", "Warmth", 0.5f }, { "air", "Air", 0.4f }, { "smooth", "Smooth", 0.35f } };
 const char* const kIds[11] = { "section", "breath", "vibrato", "hall", "tone", "bow", "mix", "ensemble", "legato", "preset", "swell" };
 
 struct Preset { const char* name; float section, breath, vibrato, hall, tone, bow; int ensemble; };
@@ -41,6 +48,9 @@ APVTS::ParameterLayout MyOrchestraProcessor::createLayout()
     layout.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { "legato", 2 }, "Legato", juce::NormalisableRange<float> (0.0f, 1.0f), 0.0f, pct));
     layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "swell", 2 }, "Swell", false));
     layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "preset", 1 }, "Preset", presetNames(), 0));
+    layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "keyslink", 3 }, "Keys Link", juce::StringArray { "A", "B", "C", "D" }, 0));
+    for (const auto& x : kPage)
+        layout.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { x.id, 3 }, x.name, juce::NormalisableRange<float> (0.0f, 1.0f), x.def, pct));
     return layout;
 }
 
@@ -50,6 +60,7 @@ MyOrchestraProcessor::MyOrchestraProcessor()
       apvts (*this, nullptr, "MYORCHESTRA", createLayout())
 {
     for (int i = 0; i < 11; ++i) p[i] = apvts.getRawParameterValue (kIds[i]);
+    for (int i = 0; i < 15; ++i) q[i] = apvts.getRawParameterValue (kPage[i].id);
 }
 
 bool MyOrchestraProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -68,6 +79,9 @@ mo::Params MyOrchestraProcessor::readParams() const
     r.ensemble = juce::jlimit (0, 2, juce::roundToInt (p[7]->load()));
     r.legato = p[8]->load();
     r.swell = p[10]->load() > 0.5f;
+    float* dst[15] = { &r.glide, &r.swellDepth, &r.swellTime, &r.vibDelay, &r.vibSpeed, &r.dynamics,
+                       &r.position, &r.depth, &r.width, &r.humanize, &r.life, &r.body, &r.warmth, &r.air, &r.smooth };
+    for (int i = 0; i < 15; ++i) *dst[i] = q[i]->load();
     return r;
 }
 
@@ -122,6 +136,15 @@ void MyOrchestraProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         if (m.isNoteOn()) midiEvents.push_back ({ meta.samplePosition, m.getNoteNumber(), m.getVelocity(), true });
         else if (m.isNoteOff()) midiEvents.push_back ({ meta.samplePosition, m.getNoteNumber(), 0, false });
     }
+    // ... ou envoyées par My Orchestra KEYS (slot MIDI FX de la même piste dans Logic)
+    keys.open (juce::roundToInt (apvts.getRawParameterValue ("keyslink")->load()));
+    keys.pull ([this, n] (const mokeys::Event& e)
+    {
+        midiEvents.push_back ({ juce::jlimit (0, n - 1, (int) e.offset), (int) e.note, (int) e.vel, e.on != 0 });
+    });
+    const auto hb = keys.heartbeat();
+    beatQuiet = hb != lastBeat ? 0 : juce::jmin (beatQuiet + n, 1 << 30); lastBeat = hb;
+    std::stable_sort (midiEvents.begin(), midiEvents.end(), [] (const mo::MidiNote& a, const mo::MidiNote& b) { return a.pos < b.pos; });
     engine.process (buffer.getWritePointer (0), buffer.getWritePointer (1), n, midiEvents);
 
     bool playing = false;

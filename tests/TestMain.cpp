@@ -5,13 +5,14 @@
 
 static void setP (MyOrchestraProcessor& p, const char* id, float v) { p.setParam (id, v); }
 
-static bool snapshot (MyOrchestraProcessor& proc, float tsec, bool live, bool morePanel, const juce::File& out)
+static bool snapshot (MyOrchestraProcessor& proc, float tsec, bool live, bool morePanel, const juce::File& out, int page = 0)
 {
     std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
     auto* me = dynamic_cast<MyOrchestraEditor*> (ed.get());
     if (me == nullptr) return false;
     me->advanceForTests (tsec, live);
     if (morePanel) me->showMoreForTests();
+    if (page > 0) me->setPage (page);
     auto img = me->createComponentSnapshot (me->getLocalBounds(), true, 1.0f);
     juce::PNGImageFormat png;
     out.deleteFile();
@@ -91,11 +92,15 @@ static int renderWithMidi (const char* wavPath, const char* jsonPath, const char
         juce::AudioBuffer<float> b (2, nb);
         for (int c = 0; c < 2; ++c) b.copyFrom (c, 0, src, c, pos, nb);
         juce::MidiBuffer mb;
+        static const bool viaKeys = std::getenv ("MO_VIA_KEYS") != nullptr;
+        static mokeys::Link keysSim; if (viaKeys) keysSim.open (0);
         while (k < ev.size() && ev[k].pos < pos + nb)
         {
             const auto& e = ev[k++];
-            mb.addEvent (e.on ? juce::MidiMessage::noteOn (1, e.note, (juce::uint8) e.vel) : juce::MidiMessage::noteOff (1, e.note), juce::jmax (0, e.pos - pos));
+            if (viaKeys) keysSim.push (juce::jmax (0, e.pos - pos), e.note, e.vel, e.on);   // comme le plugin KEYS dans le slot MIDI FX
+            else mb.addEvent (e.on ? juce::MidiMessage::noteOn (1, e.note, (juce::uint8) e.vel) : juce::MidiMessage::noteOff (1, e.note), juce::jmax (0, e.pos - pos));
         }
+        if (viaKeys) keysSim.beat();
         proc.processBlock (b, mb);
         for (int c = 0; c < 2; ++c) out.copyFrom (c, pos, b, c, 0, nb);
     }
@@ -197,6 +202,16 @@ int main (int argc, char** argv)
     setP (proc, "legato", 0.6f); setP (proc, "swell", 1.0f); setP (proc, "ensemble", 0.0f);
     if (! snapshot (proc, 9.1f, true, false, outDir.getChildFile ("ui-legato-quartet.png"))) ++failures;
     if (! snapshot (proc, 2.0f, true, true, outDir.getChildFile ("ui-more.png"))) ++failures;
+    for (int pg = 1; pg <= 3; ++pg)
+        if (! snapshot (proc, 2.0f, true, false, outDir.getChildFile ("ui-page" + juce::String (pg) + ".png"), pg)) ++failures;
+    { // un débutant qui pousse tout à fond : la barre doit descendre et donner un conseil
+        setP (proc, "vibrato", 1.0f); setP (proc, "hall", 1.0f);
+        const auto rz = computeRealism (proc.apvts);
+        std::printf ("realisme reglages extremes : %.0f %% conseil=%s\n", rz.score, rz.tip.toRawUTF8());
+        if (! snapshot (proc, 2.0f, true, false, outDir.getChildFile ("ui-page1-mauvais.png"), 1)) ++failures;
+        proc.applyPreset (0);
+        std::printf ("realisme preset CINEMATIC HALL : %.0f %%\n", computeRealism (proc.apvts).score);
+    }
 
     std::printf (failures == 0 ? "TOUT EST OK\n" : "%d ECHEC(S)\n", failures);
     return failures == 0 ? 0 : 1;

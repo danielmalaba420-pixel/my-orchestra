@@ -1,4 +1,5 @@
 #pragma once
+#include "KeysLink.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "Engine/OrchestraEngine.h"
@@ -49,7 +50,13 @@ private:
 
     mo::Engine engine;
     std::atomic<float>* p[11] {};
+    std::atomic<float>* q[15] {};
     std::vector<mo::MidiNote> midiEvents;
+    mokeys::Link keys;
+    uint64_t lastBeat = 0; int beatQuiet = 1 << 30;
+public:
+    bool keysConnected() const { return beatQuiet < 96000; }
+private:
     std::atomic<bool> animating { false };
     std::atomic<float> level { 0.0f };
     int quietSamples = 1 << 30;

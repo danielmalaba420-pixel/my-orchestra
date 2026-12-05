@@ -14,6 +14,18 @@ const juce::Rectangle<float> kSwell (940.0f, 562.0f, 100.0f, 100.0f);
 const char* const kTikTok = "https://www.tiktok.com/@danielmalaba420";
 
 struct KnobDef { const char* id; const char* label; float cx, cy; bool big; };
+// pages 2-4 : réglages avancés, affichés dans la fenêtre de la scène
+struct PageKnob { const char* id; const char* label; float cx, cy; int page; };
+const PageKnob kPageKnobs[15] = {
+    { "glide", "GLIDE SPEED", 344, 206, 1 }, { "swelldepth", "SWELL DEPTH", 560, 206, 1 }, { "swelltime", "SWELL TIME", 776, 206, 1 },
+    { "vibdelay", "VIB DELAY", 344, 332, 1 }, { "vibspeed", "VIB SPEED", 560, 332, 1 },  { "dynamics", "DYNAMICS", 776, 332, 1 },
+    { "position", "POSITION", 344, 206, 2 },  { "depth", "DEPTH", 560, 206, 2 },          { "width", "WIDTH", 776, 206, 2 },
+    { "humanize", "HUMANIZE", 452, 332, 2 },  { "life", "LIFE", 668, 332, 2 },
+    { "body", "BODY", 344, 206, 3 },          { "warmth", "WARMTH", 560, 206, 3 },        { "air", "AIR", 776, 206, 3 },
+    { "smooth", "SMOOTH", 560, 332, 3 } };
+const char* const kPageNames[4] = { "ORCHESTRE", "JEU", "SC\xc3\x88NE", "TIMBRE" };
+const juce::Rectangle<float> kLinkPill (780.0f, 150.0f, 76.0f, 22.0f);
+juce::Rectangle<float> tabRect (int i) { return { 532.0f + (float) i * 86.0f, 96.0f, 80.0f, 24.0f }; }
 const KnobDef kKnobs[8] = {
     { "section", "SECTION", 134, 150, true }, { "breath", "BREATH", 134, 290, true }, { "vibrato", "VIBRATO", 134, 430, true },
     { "hall", "HALL", 986, 150, true },       { "tone", "TONE", 986, 290, true },     { "bow", "BOW", 986, 430, true },
@@ -185,6 +197,49 @@ void MorePanel::mouseUp (const juce::MouseEvent& e)
 }
 
 //==============================================================================
+// Barre de réalisme : compare les réglages à ce que fait un vrai orchestre, et donne le conseil le plus utile
+Realism computeRealism (const juce::AudioProcessorValueTreeState& s)
+{
+    auto v = [&s] (const char* id) { return s.getRawParameterValue (id)->load(); };
+    const int ens = juce::roundToInt (v ("ensemble"));
+    float score = 100.0f, worst = 0.0f; juce::String tip;
+    auto pen = [&] (bool cond, float amount, const char* why)
+    {
+        if (! cond || amount <= 0) return;
+        score -= amount;
+        if (amount > worst) { worst = amount; tip = juce::String::fromUTF8 (why); }
+    };
+    pen (v ("vibrato") > 0.70f, (v ("vibrato") - 0.70f) * 90.0f, "Vibrato trop fort : un vrai pupitre vibre peu. Baissez VIBRATO.");
+    pen (v ("vibrato") > 0.3f && v ("vibdelay") < 0.2f, 10.0f, "Le vibrato arrive d\xc3\xa8s l'attaque : montez VIB DELAY (page JEU).");
+    pen (v ("vibspeed") > 0.8f, (v ("vibspeed") - 0.8f) * 70.0f, "Vibrato trop rapide : \xc3\xa7a sonne nerveux. Baissez VIB SPEED.");
+    pen (ens == 0 && v ("section") > 0.6f, (v ("section") - 0.6f) * 60.0f, "Trop de musiciens pour un quatuor : baissez SECTION ou choisissez CHAMBER.");
+    pen (ens == 2 && v ("section") < 0.35f, (0.35f - v ("section")) * 50.0f, "Un orchestre symphonique sonne large : montez SECTION.");
+    pen (v ("hall") > 0.85f, (v ("hall") - 0.85f) * 110.0f, "Trop de salle : le son devient flou. Baissez HALL.");
+    pen (ens == 2 && v ("hall") < 0.30f, (0.30f - v ("hall")) * 50.0f, "Un grand orchestre a besoin de salle : montez HALL.");
+    pen (v ("depth") > 0.8f, (v ("depth") - 0.8f) * 70.0f, "Orchestre trop loin : baissez DEPTH (page SC\xc3\x88NE).");
+    pen (v ("bow") > 0.6f, (v ("bow") - 0.6f) * 70.0f, "Attaques trop dures : baissez BOW.");
+    pen (v ("breath") < 0.2f, (0.2f - v ("breath")) * 60.0f, "Attaques trop m\xc3\xa9caniques : montez BREATH.");
+    pen (v ("legato") > 0.85f, (v ("legato") - 0.85f) * 80.0f, "Trop de glissandos : un violoniste glisse rarement. Baissez LEGATO.");
+    pen (v ("glide") > 0.85f, (v ("glide") - 0.85f) * 50.0f, "Glissando trop rapide : baissez GLIDE SPEED.");
+    pen (v ("swell") > 0.5f && v ("swelldepth") > 0.85f, (v ("swelldepth") - 0.85f) * 60.0f, "Swell trop creus\xc3\xa9 : baissez SWELL DEPTH.");
+    pen (v ("tone") < 0.15f || v ("tone") > 0.85f, 9.0f, "TONE trop extr\xc3\xaame : revenez vers le milieu.");
+    pen (v ("air") > 0.75f, (v ("air") - 0.75f) * 60.0f, "Trop d'AIR : le son devient synth\xc3\xa9tique.");
+    pen (v ("body") > 0.75f, (v ("body") - 0.75f) * 50.0f, "R\xc3\xa9sonance du bois trop marqu\xc3\xa9e : baissez BODY.");
+    pen (v ("smooth") < 0.15f, (0.15f - v ("smooth")) * 70.0f, "Les cordes de samples sont souvent dures vers 3 kHz : montez SMOOTH.");
+    pen (v ("smooth") > 0.85f, (v ("smooth") - 0.85f) * 60.0f, "Trop de SMOOTH : le son devient terne.");
+    pen (v ("warmth") > 0.85f || v ("warmth") < 0.15f, 8.0f, "WARMTH trop extr\xc3\xaame : revenez vers le milieu.");
+    pen (ens == 0 && v ("width") > 0.85f, (v ("width") - 0.85f) * 60.0f, "Un quatuor n'est pas si large : baissez WIDTH.");
+    pen (v ("mix") < 0.5f, (0.5f - v ("mix")) * 40.0f, "Le son d'origine domine : montez MIX.");
+    pen (v ("life") < 0.15f, (0.15f - v ("life")) * 60.0f, "Notes tenues fig\xc3\xa9es comme une boucle : montez LIFE.");
+    pen (v ("humanize") > 0.85f, (v ("humanize") - 0.85f) * 60.0f, "Musiciens trop d\xc3\xa9cal\xc3\xa9s : baissez HUMANIZE.");
+    pen (v ("humanize") < 0.15f, (0.15f - v ("humanize")) * 50.0f, "Musiciens trop parfaits (son de machine) : montez HUMANIZE.");
+    pen (v ("dynamics") < 0.2f, (0.2f - v ("dynamics")) * 50.0f, "Le timbre ne suit pas la force du jeu : montez DYNAMICS.");
+    Realism r; r.score = juce::jlimit (0.0f, 100.0f, score);
+    r.tip = tip.isEmpty() ? juce::String::fromUTF8 ("Tr\xc3\xa8s r\xc3\xa9aliste. Vos r\xc3\xa9glages sonnent comme un vrai orchestre.") : tip;
+    return r;
+}
+
+//==============================================================================
 MyOrchestraEditor::MyOrchestraEditor (MyOrchestraProcessor& p)
     : AudioProcessorEditor (p), proc (p), more (fonts)
 {
@@ -205,6 +260,17 @@ MyOrchestraEditor::MyOrchestraEditor (MyOrchestraProcessor& p)
         knobs.push_back (std::move (k));
     }
 
+    for (const auto& d : kPageKnobs)
+    {
+        auto k = std::make_unique<OrchestraKnob> (knobImg, false);
+        k->setBounds (juce::Rectangle<float> (92.0f, 92.0f).withCentre ({ d.cx, d.cy }).toNearestInt());
+        k->setDoubleClickReturnValue (true, (double) proc.apvts.getParameter (d.id)->getDefaultValue());
+        addChildComponent (*k);
+        attachments.push_back (std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, d.id, *k));
+        k->onValueChange = [this] { repaint(); };
+        pageKnobs.push_back (std::move (k));
+    }
+
     addChildComponent (more);
     more.onClose = [this] { more.setVisible (false); };
     setSize (1120, 700);
@@ -213,6 +279,13 @@ MyOrchestraEditor::MyOrchestraEditor (MyOrchestraProcessor& p)
 }
 
 MyOrchestraEditor::~MyOrchestraEditor() { stopTimer(); }
+
+void MyOrchestraEditor::setPage (int p)
+{
+    page = juce::jlimit (0, 3, p);
+    for (size_t i = 0; i < pageKnobs.size(); ++i) pageKnobs[i]->setVisible (kPageKnobs[i].page == page);
+    repaint();
+}
 
 void MyOrchestraEditor::resized() { more.setBounds (getLocalBounds()); }
 
@@ -310,12 +383,73 @@ void MyOrchestraEditor::drawStage (juce::Graphics& g)
     juce::GlyphArrangement ga; ga.addLineOfText (f, label, 0, 0);
     const float tw = ga.getBoundingBox (0, -1, true).getWidth();
     const juce::Rectangle<float> chip (kWindow.getX() + 14.0f, kWindow.getY() + 12.0f, tw + 42.0f, 26.0f);
+    if (page == 0)
+    {
     g.setColour (juce::Colour (0x9e0a0403)); g.fillRoundedRectangle (chip, 13.0f);
     const float pulse = anim > 0.5f ? 0.55f + 0.45f * (0.5f + 0.5f * std::sin ((float) t * juce::MathConstants<float>::twoPi / 2.4f)) : 1.0f;
     const auto dotC = anim > 0.5f ? juce::Colour (0xffff3b5c) : juce::Colour (0xff6b5a50);
     g.setColour (dotC.withAlpha (pulse)); g.fillEllipse (chip.getX() + 12.0f, chip.getCentreY() - 4.0f, 8.0f, 8.0f);
     g.setColour (kIvory);
     drawTracked (g, label, f, chip.withTrimmedLeft (28.0f), juce::Justification::centredLeft);
+    }
+
+    // pages avancées : panneau sombre par-dessus la salle
+    if (page > 0)
+    {
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xe8120705), kWindow.getX(), kWindow.getY(), juce::Colour (0xf20a0403), kWindow.getX(), kWindow.getBottom(), false));
+        g.fillRect (kWindow);
+        g.setColour (kGold.withAlpha (0.18f)); g.drawRect (kWindow.reduced (10.0f), 1.0f);
+        static const char* subtitles[4] = { "", "le jeu des musiciens", "la place de l'orchestre", "la couleur du son" };
+        g.setColour (kGold);
+        drawTracked (g, juce::String::fromUTF8 (kPageNames[page]), fonts.make (fonts.title, 24.0f, 0.12f), { kWindow.getX() + 28.0f, kWindow.getY() + 40.0f, 300.0f, 28.0f }, juce::Justification::centredLeft);
+        g.setColour (kSand.withAlpha (0.8f));
+        drawTracked (g, juce::String::fromUTF8 (subtitles[page]), fonts.make (fonts.titleItalic, 13.0f, 0.06f), { kWindow.getX() + 30.0f, kWindow.getY() + 66.0f, 300.0f, 18.0f }, juce::Justification::centredLeft);
+
+        // KEYS : le plugin voit-il les touches ?
+        if (page == 1)
+        {
+            const bool on = proc.keysConnected();
+            const juce::Rectangle<float> st (kWindow.getRight() - 360.0f, kWindow.getY() + 66.0f, 250.0f, 18.0f);
+            g.setColour (on ? juce::Colour (0xff6fd36b) : kDim);
+            g.fillEllipse (st.getX(), st.getCentreY() - 4.0f, 8.0f, 8.0f);
+            g.setColour (on ? kIvory : kDim);
+            drawTracked (g, on ? juce::String::fromUTF8 ("KEYS CONNECT\xc3\x89 \xe2\x80\x94 LEGATO PR\xc3\x89" "CIS")
+                               : juce::String ("KEYS NON BRANCHE (voir guide)"),
+                         fonts.make (fonts.ui, 9.0f, 0.14f), st.withTrimmedLeft (14.0f), juce::Justification::centredLeft);
+            const int li = juce::roundToInt (proc.apvts.getRawParameterValue ("keyslink")->load());
+            g.setColour (juce::Colour (0x9e0a0403)); g.fillRoundedRectangle (kLinkPill, 11.0f);
+            g.setColour (kGold.withAlpha (0.5f)); g.drawRoundedRectangle (kLinkPill, 11.0f, 1.0f);
+            g.setColour (kAmber);
+            drawTracked (g, juce::String ("LIEN ") + juce::String::charToString ((juce::juce_wchar) ('A' + li)), fonts.make (fonts.ui, 9.0f, 0.18f), kLinkPill, juce::Justification::centred);
+        }
+
+        // barre de réalisme
+        const auto rz = computeRealism (proc.apvts);
+        const juce::Rectangle<float> bar (kWindow.getX() + 40.0f, kWindow.getBottom() - 70.0f, kWindow.getWidth() - 80.0f, 12.0f);
+        g.setColour (kIvory);
+        drawTracked (g, juce::String::fromUTF8 ("R\xc3\x89" "ALISME"), fonts.make (fonts.ui, 10.0f, 0.24f), { bar.getX(), bar.getY() - 24.0f, 200.0f, 16.0f }, juce::Justification::centredLeft);
+        const auto col = rz.score >= 80.0f ? juce::Colour (0xff6fd36b) : (rz.score >= 55.0f ? kAmber : juce::Colour (0xffff4f5e));
+        g.setColour (col);
+        drawTracked (g, juce::String (juce::roundToInt (rz.score)) + " %", fonts.make (fonts.ui, 12.0f, 0.16f), { bar.getRight() - 120.0f, bar.getY() - 25.0f, 120.0f, 18.0f }, juce::Justification::centredRight);
+        g.setColour (juce::Colour (0xff1c100b)); g.fillRoundedRectangle (bar, 6.0f);
+        g.setColour (juce::Colour (0x40ffd296)); g.drawRoundedRectangle (bar, 6.0f, 1.0f);
+        auto fillR = bar.reduced (2.0f); fillR.setWidth (fillR.getWidth() * rz.score / 100.0f);
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xffff4f5e), bar.getX(), 0, juce::Colour (0xff6fd36b), bar.getRight(), 0, false));
+        g.fillRoundedRectangle (fillR, 5.0f);
+        g.setColour (kSand);
+        g.drawFittedText (rz.tip, bar.translated (0, 20.0f).withHeight (36.0f).toNearestInt(), juce::Justification::centredLeft, 2);
+    }
+
+    // onglets des pages
+    for (int i = 0; i < 4; ++i)
+    {
+        const auto r = tabRect (i);
+        const bool on = i == page;
+        g.setColour (on ? kGold.withAlpha (0.92f) : juce::Colour (0x9e0a0403)); g.fillRoundedRectangle (r, 12.0f);
+        g.setColour (kGold.withAlpha (on ? 1.0f : 0.4f)); g.drawRoundedRectangle (r, 12.0f, 1.0f);
+        g.setColour (on ? juce::Colour (0xff1a0c08) : kIvory);
+        drawTracked (g, juce::String::fromUTF8 (kPageNames[i]), fonts.make (fonts.ui, 9.0f, 0.16f), r, juce::Justification::centred);
+    }
     g.restoreState();
 }
 
@@ -376,6 +510,17 @@ void MyOrchestraEditor::drawLabels (juce::Graphics& g)
         const float x0 = d.cx - (w1 + w2) * 0.5f;
         g.setColour (kIvory); drawTracked (g, name, fN, { x0, y, w1 + 4, fs + 6 }, juce::Justification::centredLeft);
         g.setColour (off ? kDim : kAmber); drawTracked (g, val, fN, { x0 + w1, y, w2 + 8, fs + 6 }, juce::Justification::centredLeft);
+    }
+
+    // libellés des réglages de la page affichée
+    for (size_t i = 0; i < pageKnobs.size() && page > 0; ++i)
+    {
+        const auto& d = kPageKnobs[i];
+        if (d.page != page) continue;
+        const int v = juce::roundToInt (proc.apvts.getRawParameterValue (d.id)->load() * 100.0f);
+        auto fN = fonts.make (fonts.ui, 9.5f, 0.2f);
+        g.setColour (kIvory); drawTracked (g, d.label, fN, { d.cx - 80.0f, d.cy + 44.0f, 160.0f, 14.0f }, juce::Justification::centred);
+        g.setColour (kAmber); drawTracked (g, juce::String (v) + "%", fN, { d.cx - 80.0f, d.cy + 58.0f, 160.0f, 14.0f }, juce::Justification::centred);
     }
 
     // ENSEMBLE
@@ -468,6 +613,12 @@ void MyOrchestraEditor::mouseUp (const juce::MouseEvent& e)
 {
     const auto pos = e.position;
     if (kMoreBtn.contains (pos)) { more.setVisible (true); more.toFront (false); return; }
+    for (int i = 0; i < 4; ++i) if (tabRect (i).contains (pos)) { setPage (i); return; }
+    if (page == 1 && kLinkPill.contains (pos))
+    {
+        const int li = juce::roundToInt (proc.apvts.getRawParameterValue ("keyslink")->load());
+        proc.setParam ("keyslink", (float) ((li + 1) % 4)); repaint(); return;
+    }
     const int pi = juce::roundToInt (proc.apvts.getRawParameterValue ("preset")->load());
     const int np = MyOrchestraProcessor::presetNames().size();
     if (kPrev.contains (pos)) { proc.applyPreset ((pi + np - 1) % np); repaint(); return; }
