@@ -211,31 +211,31 @@ Realism computeRealism (const juce::AudioProcessorValueTreeState& s)
     };
     pen (v ("vibrato") > 0.70f, (v ("vibrato") - 0.70f) * 90.0f, "Vibrato trop fort : un vrai pupitre vibre peu. Baissez VIBRATO.");
     pen (v ("vibrato") > 0.3f && v ("vibdelay") < 0.2f, 10.0f, "Le vibrato arrive d\xc3\xa8s l'attaque : montez VIB DELAY (page JEU).");
-    pen (v ("vibspeed") > 0.8f, (v ("vibspeed") - 0.8f) * 70.0f, "Vibrato trop rapide : \xc3\xa7a sonne nerveux. Baissez VIB SPEED.");
+    pen (v ("vibspeed") > 0.8f, (v ("vibspeed") - 0.8f) * 70.0f, "Vibrato trop rapide : \xc3\xa7" "a sonne nerveux. Baissez VIB SPEED.");
     pen (ens == 0 && v ("section") > 0.6f, (v ("section") - 0.6f) * 60.0f, "Trop de musiciens pour un quatuor : baissez SECTION ou choisissez CHAMBER.");
     pen (ens == 2 && v ("section") < 0.35f, (0.35f - v ("section")) * 50.0f, "Un orchestre symphonique sonne large : montez SECTION.");
     pen (v ("hall") > 0.85f, (v ("hall") - 0.85f) * 110.0f, "Trop de salle : le son devient flou. Baissez HALL.");
     pen (ens == 2 && v ("hall") < 0.30f, (0.30f - v ("hall")) * 50.0f, "Un grand orchestre a besoin de salle : montez HALL.");
     pen (v ("depth") > 0.8f, (v ("depth") - 0.8f) * 70.0f, "Orchestre trop loin : baissez DEPTH (page SC\xc3\x88NE).");
     pen (v ("bow") > 0.6f, (v ("bow") - 0.6f) * 70.0f, "Attaques trop dures : baissez BOW.");
-    pen (v ("breath") < 0.2f, (0.2f - v ("breath")) * 60.0f, "Attaques trop m\xc3\xa9caniques : montez BREATH.");
+    pen (v ("breath") < 0.2f, (0.2f - v ("breath")) * 60.0f, "Attaques trop m\xc3\xa9" "caniques : montez BREATH.");
     pen (v ("legato") > 0.85f, (v ("legato") - 0.85f) * 80.0f, "Trop de glissandos : un violoniste glisse rarement. Baissez LEGATO.");
     pen (v ("glide") > 0.85f, (v ("glide") - 0.85f) * 50.0f, "Glissando trop rapide : baissez GLIDE SPEED.");
     pen (v ("swell") > 0.5f && v ("swelldepth") > 0.85f, (v ("swelldepth") - 0.85f) * 60.0f, "Swell trop creus\xc3\xa9 : baissez SWELL DEPTH.");
     pen (v ("tone") < 0.15f || v ("tone") > 0.85f, 9.0f, "TONE trop extr\xc3\xaame : revenez vers le milieu.");
     pen (v ("air") > 0.75f, (v ("air") - 0.75f) * 60.0f, "Trop d'AIR : le son devient synth\xc3\xa9tique.");
-    pen (v ("body") > 0.75f, (v ("body") - 0.75f) * 50.0f, "R\xc3\xa9sonance du bois trop marqu\xc3\xa9e : baissez BODY.");
+    pen (v ("body") > 0.75f, (v ("body") - 0.75f) * 50.0f, "R\xc3\xa9sonance du bois trop marqu\xc3\xa9" "e : baissez BODY.");
     pen (v ("smooth") < 0.15f, (0.15f - v ("smooth")) * 70.0f, "Les cordes de samples sont souvent dures vers 3 kHz : montez SMOOTH.");
     pen (v ("smooth") > 0.85f, (v ("smooth") - 0.85f) * 60.0f, "Trop de SMOOTH : le son devient terne.");
     pen (v ("warmth") > 0.85f || v ("warmth") < 0.15f, 8.0f, "WARMTH trop extr\xc3\xaame : revenez vers le milieu.");
     pen (ens == 0 && v ("width") > 0.85f, (v ("width") - 0.85f) * 60.0f, "Un quatuor n'est pas si large : baissez WIDTH.");
     pen (v ("mix") < 0.5f, (0.5f - v ("mix")) * 40.0f, "Le son d'origine domine : montez MIX.");
-    pen (v ("life") < 0.15f, (0.15f - v ("life")) * 60.0f, "Notes tenues fig\xc3\xa9es comme une boucle : montez LIFE.");
-    pen (v ("humanize") > 0.85f, (v ("humanize") - 0.85f) * 60.0f, "Musiciens trop d\xc3\xa9cal\xc3\xa9s : baissez HUMANIZE.");
+    pen (v ("life") < 0.15f, (0.15f - v ("life")) * 60.0f, "Notes tenues fig\xc3\xa9" "es comme une boucle : montez LIFE.");
+    pen (v ("humanize") > 0.85f, (v ("humanize") - 0.85f) * 60.0f, "Musiciens trop d\xc3\xa9" "cal\xc3\xa9s : baissez HUMANIZE.");
     pen (v ("humanize") < 0.15f, (0.15f - v ("humanize")) * 50.0f, "Musiciens trop parfaits (son de machine) : montez HUMANIZE.");
     pen (v ("dynamics") < 0.2f, (0.2f - v ("dynamics")) * 50.0f, "Le timbre ne suit pas la force du jeu : montez DYNAMICS.");
     Realism r; r.score = juce::jlimit (0.0f, 100.0f, score);
-    r.tip = tip.isEmpty() ? juce::String::fromUTF8 ("Tr\xc3\xa8s r\xc3\xa9aliste. Vos r\xc3\xa9glages sonnent comme un vrai orchestre.") : tip;
+    r.tip = tip.isEmpty() ? juce::String::fromUTF8 ("Tr\xc3\xa8s r\xc3\xa9" "aliste. Vos r\xc3\xa9glages sonnent comme un vrai orchestre.") : tip;
     return r;
 }
 
