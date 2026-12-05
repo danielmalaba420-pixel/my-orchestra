@@ -18,18 +18,18 @@ struct KnobDef { const char* id; const char* label; float cx, cy; bool big; };
 struct PageKnob { const char* id; const char* label; float cx, cy; int page; };
 const PageKnob kPageKnobs[15] = {
     { "glide", "GLIDE SPEED", 344, 206, 1 }, { "swelldepth", "SWELL DEPTH", 560, 206, 1 }, { "swelltime", "SWELL TIME", 776, 206, 1 },
-    { "vibdelay", "VIB DELAY", 344, 332, 1 }, { "vibspeed", "VIB SPEED", 560, 332, 1 },  { "dynamics", "DYNAMICS", 776, 332, 1 },
+    { "vibdelay", "VIB DELAY", 344, 336, 1 }, { "vibspeed", "VIB SPEED", 560, 336, 1 },  { "dynamics", "DYNAMICS", 776, 336, 1 },
     { "position", "POSITION", 344, 206, 2 },  { "depth", "DEPTH", 560, 206, 2 },          { "width", "WIDTH", 776, 206, 2 },
-    { "humanize", "HUMANIZE", 452, 332, 2 },  { "life", "LIFE", 668, 332, 2 },
+    { "humanize", "HUMANIZE", 452, 336, 2 },  { "life", "LIFE", 668, 336, 2 },
     { "body", "BODY", 344, 206, 3 },          { "warmth", "WARMTH", 560, 206, 3 },        { "air", "AIR", 776, 206, 3 },
-    { "smooth", "SMOOTH", 560, 332, 3 } };
+    { "smooth", "SMOOTH", 560, 336, 3 } };
 const char* const kPageNames[4] = { "ORCHESTRE", "JEU", "SC\xc3\x88NE", "TIMBRE" };
-const juce::Rectangle<float> kLinkPill (780.0f, 150.0f, 76.0f, 22.0f);
+const juce::Rectangle<float> kLinkPill (790.0f, 126.0f, 76.0f, 22.0f);
 juce::Rectangle<float> tabRect (int i) { return { 532.0f + (float) i * 86.0f, 96.0f, 80.0f, 24.0f }; }
 const KnobDef kKnobs[8] = {
     { "section", "SECTION", 134, 150, true }, { "breath", "BREATH", 134, 290, true }, { "vibrato", "VIBRATO", 134, 430, true },
     { "hall", "HALL", 986, 150, true },       { "tone", "TONE", 986, 290, true },     { "bow", "BOW", 986, 430, true },
-    { "mix", "MIX", 752, 612, false }, { "legato", "LEGATO", 858, 612, false } };
+    { "mix", "MIX", 770, 612, false }, { "legato", "LEGATO", 880, 612, false } };
 
 juce::Rectangle<float> pillRect (int i) { return { 84.0f + (float) i * 142.0f, 588.0f, 132.0f, 46.0f }; }
 
@@ -263,7 +263,7 @@ MyOrchestraEditor::MyOrchestraEditor (MyOrchestraProcessor& p)
     for (const auto& d : kPageKnobs)
     {
         auto k = std::make_unique<OrchestraKnob> (knobImg, false);
-        k->setBounds (juce::Rectangle<float> (92.0f, 92.0f).withCentre ({ d.cx, d.cy }).toNearestInt());
+        k->setBounds (juce::Rectangle<float> (80.0f, 80.0f).withCentre ({ d.cx, d.cy }).toNearestInt());
         k->setDoubleClickReturnValue (true, (double) proc.apvts.getParameter (d.id)->getDefaultValue());
         addChildComponent (*k);
         attachments.push_back (std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, d.id, *k));
@@ -398,23 +398,23 @@ void MyOrchestraEditor::drawStage (juce::Graphics& g)
     {
         g.setGradientFill (juce::ColourGradient (juce::Colour (0xe8120705), kWindow.getX(), kWindow.getY(), juce::Colour (0xf20a0403), kWindow.getX(), kWindow.getBottom(), false));
         g.fillRect (kWindow);
-        g.setColour (kGold.withAlpha (0.18f)); g.drawRect (kWindow.reduced (10.0f), 1.0f);
+        g.setColour (kGold.withAlpha (0.18f)); g.drawRect (kWindow.reduced (4.0f), 1.0f);
         static const char* subtitles[4] = { "", "le jeu des musiciens", "la place de l'orchestre", "la couleur du son" };
         g.setColour (kGold);
-        drawTracked (g, juce::String::fromUTF8 (kPageNames[page]), fonts.make (fonts.title, 24.0f, 0.12f), { kWindow.getX() + 28.0f, kWindow.getY() + 40.0f, 300.0f, 28.0f }, juce::Justification::centredLeft);
+        drawTracked (g, juce::String::fromUTF8 (kPageNames[page]), fonts.make (fonts.title, 24.0f, 0.12f), { kWindow.getX() + 26.0f, kWindow.getY() + 10.0f, 260.0f, 28.0f }, juce::Justification::centredLeft);
         g.setColour (kSand.withAlpha (0.8f));
-        drawTracked (g, juce::String::fromUTF8 (subtitles[page]), fonts.make (fonts.titleItalic, 13.0f, 0.06f), { kWindow.getX() + 30.0f, kWindow.getY() + 66.0f, 300.0f, 18.0f }, juce::Justification::centredLeft);
+        drawTracked (g, juce::String::fromUTF8 (subtitles[page]), fonts.make (fonts.titleItalic, 13.0f, 0.06f), { kWindow.getX() + 28.0f, kWindow.getY() + 38.0f, 260.0f, 18.0f }, juce::Justification::centredLeft);
 
         // KEYS : le plugin voit-il les touches ?
         if (page == 1)
         {
             const bool on = proc.keysConnected();
-            const juce::Rectangle<float> st (kWindow.getRight() - 360.0f, kWindow.getY() + 66.0f, 250.0f, 18.0f);
+            const juce::Rectangle<float> st (kWindow.getRight() - 350.0f, kWindow.getY() + 44.0f, 250.0f, 18.0f);
             g.setColour (on ? juce::Colour (0xff6fd36b) : kDim);
             g.fillEllipse (st.getX(), st.getCentreY() - 4.0f, 8.0f, 8.0f);
             g.setColour (on ? kIvory : kDim);
             drawTracked (g, on ? juce::String::fromUTF8 ("KEYS CONNECT\xc3\x89 \xe2\x80\x94 LEGATO PR\xc3\x89" "CIS")
-                               : juce::String ("KEYS NON BRANCHE (voir guide)"),
+                               : juce::String::fromUTF8 ("KEYS NON BRANCH\xc3\x89 (voir le guide)"),
                          fonts.make (fonts.ui, 9.0f, 0.14f), st.withTrimmedLeft (14.0f), juce::Justification::centredLeft);
             const int li = juce::roundToInt (proc.apvts.getRawParameterValue ("keyslink")->load());
             g.setColour (juce::Colour (0x9e0a0403)); g.fillRoundedRectangle (kLinkPill, 11.0f);
@@ -425,19 +425,20 @@ void MyOrchestraEditor::drawStage (juce::Graphics& g)
 
         // barre de réalisme
         const auto rz = computeRealism (proc.apvts);
-        const juce::Rectangle<float> bar (kWindow.getX() + 40.0f, kWindow.getBottom() - 70.0f, kWindow.getWidth() - 80.0f, 12.0f);
+        const juce::Rectangle<float> bar (kWindow.getX() + 40.0f, kWindow.getBottom() - 74.0f, kWindow.getWidth() - 80.0f, 12.0f);
         g.setColour (kIvory);
-        drawTracked (g, juce::String::fromUTF8 ("R\xc3\x89" "ALISME"), fonts.make (fonts.ui, 10.0f, 0.24f), { bar.getX(), bar.getY() - 24.0f, 200.0f, 16.0f }, juce::Justification::centredLeft);
+        drawTracked (g, juce::String::fromUTF8 ("R\xc3\x89" "ALISME"), fonts.make (fonts.ui, 10.0f, 0.24f), { bar.getX(), bar.getY() - 22.0f, 200.0f, 16.0f }, juce::Justification::centredLeft);
         const auto col = rz.score >= 80.0f ? juce::Colour (0xff6fd36b) : (rz.score >= 55.0f ? kAmber : juce::Colour (0xffff4f5e));
         g.setColour (col);
-        drawTracked (g, juce::String (juce::roundToInt (rz.score)) + " %", fonts.make (fonts.ui, 12.0f, 0.16f), { bar.getRight() - 120.0f, bar.getY() - 25.0f, 120.0f, 18.0f }, juce::Justification::centredRight);
+        drawTracked (g, juce::String (juce::roundToInt (rz.score)) + " %", fonts.make (fonts.ui, 12.0f, 0.16f), { bar.getRight() - 120.0f, bar.getY() - 23.0f, 120.0f, 18.0f }, juce::Justification::centredRight);
         g.setColour (juce::Colour (0xff1c100b)); g.fillRoundedRectangle (bar, 6.0f);
         g.setColour (juce::Colour (0x40ffd296)); g.drawRoundedRectangle (bar, 6.0f, 1.0f);
         auto fillR = bar.reduced (2.0f); fillR.setWidth (fillR.getWidth() * rz.score / 100.0f);
         g.setGradientFill (juce::ColourGradient (juce::Colour (0xffff4f5e), bar.getX(), 0, juce::Colour (0xff6fd36b), bar.getRight(), 0, false));
         g.fillRoundedRectangle (fillR, 5.0f);
         g.setColour (kSand);
-        g.drawFittedText (rz.tip, bar.translated (0, 20.0f).withHeight (36.0f).toNearestInt(), juce::Justification::centredLeft, 2);
+        g.setFont (fonts.make (fonts.uiSemi, 12.0f, 0.02f));
+        g.drawFittedText (rz.tip, bar.translated (0, 18.0f).withHeight (34.0f).toNearestInt(), juce::Justification::centredLeft, 2);
     }
 
     // onglets des pages
