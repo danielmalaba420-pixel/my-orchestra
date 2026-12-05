@@ -1,0 +1,27 @@
+﻿My Orchestra by Danova — Windows (64 bits)
+
+Merci pour votre achat !
+
+My Orchestra est un effet audio qui transforme n'importe quels strings (cordes) de n'importe
+quel VST en un vrai orchestre : section de musiciens, souffle de l'archet, vibrato naturel,
+salle de concert, SWELL, LEGATO (glissando quand vous frappez fort) et 15 réglages avancés
+(pages JEU, SCÈNE, TIMBRE) avec une barre RÉALISME qui vous guide.
+
+Où le trouver :
+- FL Studio : Options > Manage plugins > Find plugins, puis ajoutez « My Orchestra » comme effet
+  sur la piste du mixer de vos cordes.
+- Ableton Live, Studio One, Cubase, Reaper, Bitwig : relancez le logiciel, « My Orchestra »
+  apparaît dans les effets audio VST3 (Danova). Mettez-le après votre instrument de cordes.
+
+LEGATO précis (optionnel) : « My Orchestra KEYS » montre à My Orchestra les touches que vous jouez.
+- Reaper, Bitwig, Cubase : placez My Orchestra KEYS AVANT l'instrument de cordes, sur la même piste.
+- Ouvrez My Orchestra, page JEU : le voyant « KEYS CONNECTÉ » s'allume.
+- Sans KEYS, LEGATO devine à l'oreille (un peu moins précis). Tout le reste marche normalement.
+
+Le plugin est installé dans : C:\Program Files\Common Files\VST3\My Orchestra.vst3
+Pour désinstaller : Paramètres Windows > Applications > My Orchestra by Danova > Désinstaller.
+
+---
+Thank you for your purchase! My Orchestra is a VST3 audio effect: put it after any strings
+instrument. For a precise LEGATO, put "My Orchestra KEYS" before the instrument on the same
+track (Reaper, Bitwig, Cubase); the JEU page shows "KEYS CONNECTÉ" when it works.

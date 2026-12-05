@@ -6,7 +6,16 @@
 #include <cstdint>
 #include <cstring>
 #include <cstdio>
-#if defined(__APPLE__) || defined(__linux__)
+#if defined(_WIN32)
+ #ifndef NOMINMAX
+  #define NOMINMAX
+ #endif
+ #ifndef WIN32_LEAN_AND_MEAN
+  #define WIN32_LEAN_AND_MEAN
+ #endif
+ #include <windows.h>
+ #define MO_HAS_WINSHM 1
+#elif defined(__APPLE__) || defined(__linux__)
  #include <sys/mman.h>
  #include <sys/stat.h>
  #include <fcntl.h>
@@ -47,6 +56,13 @@ public:
         ::close (fd);
         if (p == MAP_FAILED) return false;
         shared = static_cast<Shared*> (p);
+#elif MO_HAS_WINSHM
+        char name[40]; std::snprintf (name, sizeof (name), "Local\\dnva.myorch.%c", 'A' + (char) channel);
+        mapping = CreateFileMappingA (INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, (DWORD) sizeof (Shared), name);
+        if (mapping == nullptr) return false;
+        void* p = MapViewOfFile (mapping, FILE_MAP_ALL_ACCESS, 0, 0, sizeof (Shared));
+        if (p == nullptr) { CloseHandle (mapping); mapping = nullptr; return false; }
+        shared = static_cast<Shared*> (p);
 #else
         static Shared local[4] {};
         shared = &local[channel & 3];
@@ -60,6 +76,10 @@ public:
     {
 #if MO_HAS_SHM
         if (shared != nullptr) munmap (shared, sizeof (Shared));
+#elif MO_HAS_WINSHM
+        if (shared != nullptr) UnmapViewOfFile (shared);
+        if (mapping != nullptr) CloseHandle (mapping);
+        mapping = nullptr;
 #endif
         shared = nullptr;
     }
@@ -87,6 +107,9 @@ public:
 
 private:
     Shared* shared = nullptr;
+#if MO_HAS_WINSHM
+    HANDLE mapping = nullptr;
+#endif
     int chan = -1;
     uint32_t readIdx = 0;
 };

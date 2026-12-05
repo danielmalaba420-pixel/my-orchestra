@@ -35,7 +35,7 @@ jobs:
           rm -rf ~/Library/Audio/Plug-Ins/Components/"My Orchestra.component" ~/Library/Audio/Plug-Ins/Components/"My Orchestra KEYS.component"
       - name: Sign (ad-hoc) and package
         run: |
-          V=1.3.0
+          V=1.3.1
           A=build/MYORCHESTRA_artefacts/Release
           D="dist/My-Orchestra-Mac"
           mkdir -p "$D"
@@ -73,8 +73,61 @@ jobs:
           cd dist && ditto -c -k --sequesterRsrc --keepParent My-Orchestra-Mac My-Orchestra-$V-Mac.zip
       - name: Publish to builds-mac branch
         run: |
-          mkdir out && cp dist/My-Orchestra-1.3.0-Mac.zip out/ && cd out
+          mkdir out && cp dist/My-Orchestra-1.3.1-Mac.zip out/ && cd out
           echo "Commit ${GITHUB_SHA}" > BUILD.txt
           git init -q && git checkout -q -b builds-mac && git add .
           git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Mac ${GITHUB_SHA::7}"
           git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" builds-mac
+
+  windows:
+    name: Windows installer (Setup.exe, 64-bit)
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: 1.3.1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -B build -A x64
+      - name: Build
+        run: cmake --build build --config Release --target MYORCHESTRA_VST3 MYORCHKEYS_VST3
+      - name: Install Inno Setup
+        run: choco install innosetup -y --no-progress
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          $art = (Resolve-Path "build/MYORCHESTRA_artefacts/Release").Path
+          $keys = (Resolve-Path "build/MYORCHKEYS_artefacts/Release").Path
+          New-Item -ItemType Directory -Force dist | Out-Null
+          $out = (Resolve-Path "dist").Path
+          Push-Location packaging/windows
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVersion=$env:VERSION" "/DArtDir=$art" "/DKeysDir=$keys" "/DOutDir=$out" MyOrchestra.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
+          Pop-Location
+          Get-ChildItem dist
+      - name: Test the installer on this PC
+        shell: pwsh
+        run: |
+          Start-Process -Wait -FilePath "dist\My-Orchestra-$env:VERSION-Windows-Setup.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART"
+          foreach ($f in @("C:\Program Files\Common Files\VST3\My Orchestra.vst3\Contents\x86_64-win\My Orchestra.vst3", "C:\Program Files\Common Files\VST3\My Orchestra KEYS.vst3\Contents\x86_64-win\My Orchestra KEYS.vst3")) {
+            if (-not (Test-Path $f)) { throw "Missing after install: $f" } else { Write-Host "OK $f" }
+          }
+      - name: Package for sale (zip)
+        shell: pwsh
+        run: |
+          $d = "dist/My-Orchestra-Windows"
+          New-Item -ItemType Directory -Force $d | Out-Null
+          Copy-Item "dist/My-Orchestra-$env:VERSION-Windows-Setup.exe" $d
+          Copy-Item "packaging/windows/LISEZ-MOI-Windows.txt" "$d/LISEZ-MOI.txt"
+          Copy-Item "packaging/windows/LICENCE-MY-ORCHESTRA.txt" "$d/LICENCE - My Orchestra.txt"
+          Copy-Item "Resources/icon/icon-1024.png" "$d/My Orchestra icone.png"
+          Compress-Archive -Path $d -DestinationPath "dist/My-Orchestra-$env:VERSION-Windows.zip" -Force
+      - name: Publish to builds-win branch
+        shell: bash
+        run: |
+          mkdir out && cp dist/My-Orchestra-${VERSION}-Windows.zip out/ && cd out
+          echo "Commit ${GITHUB_SHA}" > BUILD.txt
+          git init -q && git checkout -q -b builds-win && git add .
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Windows ${GITHUB_SHA::7}"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" builds-win
