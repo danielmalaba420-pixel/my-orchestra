@@ -182,7 +182,8 @@ private:
             }
             nextMark += juce::jmax (8, (int) std::round (Pout));
             // on avance dans la note source à vitesse réelle, en aller-retour de grain en grain (jamais à l'envers)
-            srcTime += (double) srcDir * (double) Pout;
+            // une période source par grain : jamais de grain répété ni sauté (sinon on entend un bourdonnement)
+            srcTime += (double) srcDir * (double) P0;
             const double lo = (double) P + P0 + 1.0, hi = (double) srcLen - (double) P - P0 - 1.0;
             if (srcTime < lo) { srcTime = lo + (lo - srcTime); srcDir = 1; }
             if (srcTime > hi) { srcTime = hi - (srcTime - hi); srcDir = -1; }

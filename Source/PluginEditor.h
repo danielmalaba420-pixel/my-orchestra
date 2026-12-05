@@ -56,11 +56,13 @@ public:
 
     // tests
     void advanceForTests (float seconds, bool live);
+    void tickForTests (float dt, bool live);
     void showMoreForTests() { more.setVisible (true); more.toFront (false); }
     void setPage (int p);
 
 private:
     void timerCallback() override;
+    void step (float dt);
     void drawStage (juce::Graphics&);
     void drawLabels (juce::Graphics&);
     juce::String stageLabel() const;

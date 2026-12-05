@@ -5,7 +5,7 @@
 
 static void setP (MyOrchestraProcessor& p, const char* id, float v) { p.setParam (id, v); }
 
-static bool snapshot (MyOrchestraProcessor& proc, float tsec, bool live, bool morePanel, const juce::File& out, int page = 0)
+static bool snapshot (MyOrchestraProcessor& proc, float tsec, bool live, bool morePanel, const juce::File& out, int page = 0, float scale = 1.0f)
 {
     std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
     auto* me = dynamic_cast<MyOrchestraEditor*> (ed.get());
@@ -13,7 +13,7 @@ static bool snapshot (MyOrchestraProcessor& proc, float tsec, bool live, bool mo
     me->advanceForTests (tsec, live);
     if (morePanel) me->showMoreForTests();
     if (page > 0) me->setPage (page);
-    auto img = me->createComponentSnapshot (me->getLocalBounds(), true, 1.0f);
+    auto img = me->createComponentSnapshot (me->getLocalBounds(), true, scale);
     juce::PNGImageFormat png;
     out.deleteFile();
     juce::FileOutputStream os (out);
@@ -82,6 +82,9 @@ static int renderWithMidi (const char* wavPath, const char* jsonPath, const char
     proc.applyPreset (0);
     auto setP = [&] (const char* id, float v) { auto* prm = proc.apvts.getParameter (id); prm->setValueNotifyingHost (prm->convertTo0to1 (v)); };
     setP ("legato", legato); setP ("mix", mix);
+    if (const char* extra = std::getenv ("MO_PARAMS"))   // ex. "swell=1,position=0.3"
+        for (auto& kv : juce::StringArray::fromTokens (juce::String (extra), ",", ""))
+            setP (kv.upToFirstOccurrenceOf ("=", false, false).toRawUTF8(), kv.fromFirstOccurrenceOf ("=", false, false).getFloatValue());
     proc.setPlayConfigDetails (2, 2, sr, 512); proc.prepareToPlay (sr, 512);
     juce::Thread::sleep (400);
     juce::AudioBuffer<float> out (2, len);
@@ -112,9 +115,67 @@ static int renderWithMidi (const char* wavPath, const char* jsonPath, const char
     return w && w->writeFromAudioSampleBuffer (out, 0, len) ? 0 : 1;
 }
 
+// images de l'interface pour la pub : l'éditeur dessine ses vraies animations, nourri par la vraie musique
+static int renderUiFrames (const char* outDirPath, const char* scenario, int nFrames, const char* audioPath, double audioStart)
+{
+    MyOrchestraProcessor proc;
+    proc.applyPreset (0);
+    auto setP = [&] (const char* id, float v) { auto* prm = proc.apvts.getParameter (id); prm->setValueNotifyingHost (prm->convertTo0to1 (v)); };
+    const juce::String sc (scenario);
+    juce::AudioBuffer<float> audio; int sr = 48000;
+    if (audioPath != nullptr && juce::String (audioPath) != "-")
+    {
+        juce::AudioFormatManager fm; fm.registerBasicFormats();
+        std::unique_ptr<juce::AudioFormatReader> r (fm.createReaderFor (juce::File (juce::String (audioPath))));
+        if (r) { sr = (int) r->sampleRate; audio.setSize (2, (int) r->lengthInSamples); r->read (&audio, 0, (int) r->lengthInSamples, 0, true, true); }
+    }
+    proc.setPlayConfigDetails (2, 2, sr, 1600); proc.prepareToPlay (sr, 1600);
+    const bool live = sc != "standby";
+    setP ("ensemble", 2.0f);
+    if (sc == "standby") { setP ("legato", 0.0f); setP ("swell", 0.0f); }
+    else { setP ("legato", 0.55f); setP ("swell", 1.0f); }
+    std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+    auto* me = dynamic_cast<MyOrchestraEditor*> (ed.get());
+    for (int w = 0; w < 45 && live; ++w) me->tickForTests (1.0f / 30.0f, true);   // l'orchestre est déjà allumé
+    const juce::File outDir { juce::String (outDirPath) }; outDir.createDirectory();
+    juce::JPEGImageFormat jpg; jpg.setQuality (0.93f);
+    const int hop = sr / 30;
+    for (int f = 0; f < nFrames; ++f)
+    {
+        const float u = nFrames > 1 ? (float) f / (float) (nFrames - 1) : 0.0f;
+        const float e = u * u * (3 - 2 * u);
+        if (sc == "jeu") { me->setPage (1); setP ("legato", 0.55f * juce::jmin (1.0f, e * 1.6f)); setP ("glide", 0.4f); }
+        if (sc == "knobs")   // les boutons de la première page bougent doucement, comme un ingénieur qui règle
+        {
+            setP ("section", 0.45f + 0.30f * e); setP ("breath", 0.35f + 0.25f * e); setP ("vibrato", 0.25f + 0.2f * e); setP ("hall", 0.4f + 0.3f * e);
+        }
+        if (sc == "realism") // un débutant a tout poussé à fond ; la barre remonte quand on corrige
+        {
+            me->setPage (u < 0.5f ? 2 : 3);
+            const float k = juce::jlimit (0.0f, 1.0f, u * 1.3f);
+            setP ("vibrato", 1.0f - 0.6f * k); setP ("hall", 1.0f - 0.35f * k); setP ("bow", 0.9f - 0.65f * k); setP ("air", 0.95f - 0.55f * k);
+        }
+        if (audio.getNumSamples() > 0)   // la vraie musique passe dans le plugin : le VU-mètre et la salle réagissent
+        {
+            const int st = (int) (audioStart * sr) + f * hop;
+            juce::AudioBuffer<float> b (2, hop); b.clear();
+            for (int c = 0; c < 2; ++c) if (st + hop <= audio.getNumSamples()) b.copyFrom (c, 0, audio, c, st, hop);
+            juce::MidiBuffer mb; proc.processBlock (b, mb);
+        }
+        me->tickForTests (1.0f / 30.0f, live);
+        auto img = me->createComponentSnapshot (me->getLocalBounds(), true, 2.0f);
+        const auto file = outDir.getChildFile (juce::String::formatted ("u%04d.jpg", f));
+        file.deleteFile(); juce::FileOutputStream os (file); jpg.writeImageToStream (img, os);
+    }
+    std::printf ("%d images %s\n", nFrames, scenario);
+    return 0;
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
+    if (argc > 1 && juce::String (argv[1]) == "--ui" && argc >= 7)
+        return renderUiFrames (argv[2], argv[3], std::atoi (argv[4]), argv[5], std::atof (argv[6]));
     if (argc > 1 && juce::String (argv[1]) == "--midi" && argc >= 8)
         return renderWithMidi (argv[2], argv[3], argv[4], (float) std::atof (argv[5]), (float) std::atof (argv[6]), std::atof (argv[7]));
     const juce::File outDir (argc > 1 ? juce::String (argv[1]) : juce::String ("."));
@@ -202,6 +263,7 @@ int main (int argc, char** argv)
     setP (proc, "legato", 0.6f); setP (proc, "swell", 1.0f); setP (proc, "ensemble", 0.0f);
     if (! snapshot (proc, 9.1f, true, false, outDir.getChildFile ("ui-legato-quartet.png"))) ++failures;
     if (! snapshot (proc, 2.0f, true, true, outDir.getChildFile ("ui-more.png"))) ++failures;
+    snapshot (proc, 2.0f, true, false, outDir.getChildFile ("ui-live-2x.png"), 0, 2.0f);
     for (int pg = 1; pg <= 3; ++pg)
         if (! snapshot (proc, 2.0f, true, false, outDir.getChildFile ("ui-page" + juce::String (pg) + ".png"), pg)) ++failures;
     { // un débutant qui pousse tout à fond : la barre doit descendre et donner un conseil

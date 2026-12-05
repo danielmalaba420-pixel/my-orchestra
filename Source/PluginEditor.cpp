@@ -291,9 +291,22 @@ void MyOrchestraEditor::resized() { more.setBounds (getLocalBounds()); }
 
 void MyOrchestraEditor::timerCallback()
 {
+    if (testMode) return;
     const double now = juce::Time::getMillisecondCounterHiRes();
     const float dt = (float) juce::jlimit (0.0, 0.1, (now - lastTick) / 1000.0);
     lastTick = now;
+    step (dt);
+}
+
+void MyOrchestraEditor::tickForTests (float dt, bool live)
+{
+    testMode = true; forcedLive = live;
+    if (! live) anim = 0.0f;
+    step (dt);
+}
+
+void MyOrchestraEditor::step (float dt)
+{
     const bool live = forcedLive || proc.isAnimating();
     anim += (live ? 1.0f : -1.0f) * dt / 1.2f;   // fondu de 1,2 s
     anim = juce::jlimit (0.0f, 1.0f, anim);
