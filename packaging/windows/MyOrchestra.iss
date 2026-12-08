@@ -1,6 +1,9 @@
 ; My Orchestra by Danova — installateur Windows (Inno Setup 6)
 ; Construit par GitHub Actions :  ISCC /DAppVersion=1.3.1 /DArtDir=<artefacts My Orchestra> /DKeysDir=<artefacts KEYS> /DOutDir=<dist> MyOrchestra.iss
 
+#ifndef Suffix
+  #define Suffix ""
+#endif
 #ifndef AppVersion
   #define AppVersion "1.3.2"
 #endif
@@ -20,7 +23,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin
 OutputDir={#OutDir}
-OutputBaseFilename=My-Orchestra-{#AppVersion}-Windows-Setup
+OutputBaseFilename=My-Orchestra-{#AppVersion}{#Suffix}-Windows-Setup
 SetupIconFile=icon.ico
 UninstallDisplayIcon={app}\icon.ico
 Compression=lzma2/max

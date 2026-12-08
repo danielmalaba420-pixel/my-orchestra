@@ -11,6 +11,7 @@ const juce::Rectangle<float> kLcd (796.0f, 13.0f, 262.0f, 38.0f);
 const juce::Rectangle<float> kPrev (802.0f, 17.0f, 30.0f, 30.0f), kNext (1022.0f, 17.0f, 30.0f, 30.0f);
 const juce::Rectangle<float> kMeter (544.0f, 590.0f, 150.0f, 46.0f);
 const juce::Rectangle<float> kSwell (940.0f, 562.0f, 100.0f, 100.0f);
+const juce::Rectangle<float> kTrialBadge (622.0f, 18.0f, 158.0f, 28.0f);
 const char* const kTikTok = "https://www.tiktok.com/@danielmalaba420";
 
 struct KnobDef { const char* id; const char* label; float cx, cy; bool big; };
@@ -197,6 +198,78 @@ void MorePanel::mouseUp (const juce::MouseEvent& e)
 }
 
 //==============================================================================
+TrialPanel::TrialPanel (const MOFonts& f, MyOrchestraProcessor& p) : fonts (f), proc (p)
+{
+    closeBtn = { panel.getRight() - 26.0f - 34.0f, panel.getY() + 22.0f, 34.0f, 34.0f };
+    buyBtn = { panel.getX() + 40.0f, panel.getBottom() - 86.0f, 300.0f, 48.0f };
+    setInterceptsMouseClicks (true, false);
+}
+
+void TrialPanel::paint (juce::Graphics& g)
+{
+    const bool expired = proc.demoExpired.load();
+    auto u8 = [] (const char* t) { return juce::String::fromUTF8 (t); };
+    g.fillAll (juce::Colour (expired ? 0xd8080302 : 0xb8080302));
+    g.setColour (juce::Colours::black.withAlpha (0.6f));
+    g.fillRoundedRectangle (panel.translated (0, 14).expanded (6), 20.0f);
+    g.setColour (juce::Colour (0xff1a0b09)); g.fillRoundedRectangle (panel, 16.0f);
+    g.setColour (juce::Colour (0xff8a6a3a)); g.drawRoundedRectangle (panel, 16.0f, 1.0f);
+
+    const float x = panel.getX() + 40.0f, w = panel.getWidth() - 80.0f;
+    g.setColour (kGold);
+    drawTracked (g, expired ? u8 ("ESSAI TERMIN\xc3\x89") : u8 ("VERSION D\xe2\x80\x99" "ESSAI"),
+                 fonts.make (fonts.title, 28.0f, 0.12f), { x, panel.getY() + 30, w - 60, 34 }, juce::Justification::centredLeft);
+    g.setColour (kSand);
+    const int d = juce::jmax (1, (int) std::ceil (proc.demoDaysLeft.load()));
+    drawTracked (g, expired ? u8 ("Les 4 jours d\xe2\x80\x99" "essai sont \xc3\xa9" "coul\xc3\xa9s")
+                            : (u8 ("Il te reste ") + juce::String (d) + (d > 1 ? " jours" : " jour") + u8 (" d\xe2\x80\x99" "essai")),
+                 fonts.make (fonts.titleItalic, 15.0f, 0.06f), { x, panel.getY() + 70, w, 20 }, juce::Justification::centredLeft);
+
+    g.setColour (juce::Colour (0xffd9c6aa));
+    g.setFont (fonts.make (fonts.uiSemi, 14.5f));
+    const juce::String body = expired
+        ? u8 ("Merci d\xe2\x80\x99" "avoir essay\xc3\xa9 My Orchestra ! Le plugin est maintenant muet.\n\n"
+              "Passe \xc3\xa0 la version compl\xc3\xa8te pour garder tes cordes vivantes : sans coupure, sans limite de temps, "
+              "et tes projets gardent leurs r\xc3\xa9glages.")
+        : u8 ("Cette version contient tout My Orchestra : LEGATO, SWELL, les 15 r\xc3\xa9glages avanc\xc3\xa9s et la barre de r\xc3\xa9" "alisme.\n\n"
+              "Pendant l\xe2\x80\x99" "essai, le son se coupe 3 secondes toutes les 45 secondes. Apr\xc3\xa8s 4 jours, le plugin devient muet.\n\n"
+              "La version compl\xc3\xa8te s\xe2\x80\x99installe par-dessus : tes projets gardent leurs r\xc3\xa9glages.");
+    g.drawFittedText (body, juce::Rectangle<float> (x, panel.getY() + 108, w, 170).toNearestInt(), juce::Justification::topLeft, 10, 1.0f);
+
+    // bouton d'achat
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xffffc457), buyBtn.getX(), buyBtn.getY(), juce::Colour (0xffe8832a), buyBtn.getX(), buyBtn.getBottom(), false));
+    g.fillRoundedRectangle (buyBtn, 12.0f);
+    g.setColour (juce::Colour (0xffffd27a)); g.drawRoundedRectangle (buyBtn, 12.0f, 1.0f);
+    g.setColour (juce::Colour (0xff1a0c08));
+    drawTracked (g, u8 ("OBTENIR LA VERSION COMPL\xc3\x88TE"), fonts.make (fonts.ui, 12.0f, 0.12f), buyBtn, juce::Justification::centred);
+    g.setColour (kSand);
+    const juce::Rectangle<float> ct (buyBtn.getRight() + 24, buyBtn.getY() + 4, panel.getRight() - buyBtn.getRight() - 60, 20);
+    drawTracked (g, "WhatsApp  +243 818 092 492", fonts.make (fonts.uiSemi, 12.0f, 0.04f), ct, juce::Justification::centredLeft);
+    drawTracked (g, "TikTok  @danielmalaba420", fonts.make (fonts.uiSemi, 12.0f, 0.04f), ct.translated (0, 20), juce::Justification::centredLeft);
+
+    if (! expired)
+    {
+        g.setColour (juce::Colour (0xff0e0605)); g.fillEllipse (closeBtn);
+        g.setColour (juce::Colour (0xff5a4030)); g.drawEllipse (closeBtn, 1.0f);
+        g.setColour (kIvory);
+        const auto cc = closeBtn.getCentre();
+        g.drawLine (cc.x - 6, cc.y - 6, cc.x + 6, cc.y + 6, 1.6f); g.drawLine (cc.x + 6, cc.y - 6, cc.x - 6, cc.y + 6, 1.6f);
+    }
+}
+
+void TrialPanel::mouseMove (const juce::MouseEvent& e)
+{
+    setMouseCursor (buyBtn.contains (e.position) || closeBtn.contains (e.position) ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
+}
+
+void TrialPanel::mouseUp (const juce::MouseEvent& e)
+{
+    if (buyBtn.contains (e.position)) { juce::URL (kTikTok).launchInDefaultBrowser(); return; }
+    if (proc.demoExpired.load()) return;                      // essai terminé : le panneau reste
+    if ((closeBtn.contains (e.position) || ! panel.contains (e.position)) && onClose) onClose();
+}
+
+//==============================================================================
 // Barre de réalisme : compare les réglages à ce que fait un vrai orchestre, et donne le conseil le plus utile
 Realism computeRealism (const juce::AudioProcessorValueTreeState& s)
 {
@@ -241,7 +314,7 @@ Realism computeRealism (const juce::AudioProcessorValueTreeState& s)
 
 //==============================================================================
 MyOrchestraEditor::MyOrchestraEditor (MyOrchestraProcessor& p)
-    : AudioProcessorEditor (p), proc (p), more (fonts)
+    : AudioProcessorEditor (p), proc (p), more (fonts), trialPanel (fonts, p)
 {
     chassis = loadImg (BinaryData::chassis_png, BinaryData::chassis_pngSize);
     stage = loadImg (BinaryData::stage_jpg, BinaryData::stage_jpgSize);
@@ -273,6 +346,9 @@ MyOrchestraEditor::MyOrchestraEditor (MyOrchestraProcessor& p)
 
     addChildComponent (more);
     more.onClose = [this] { more.setVisible (false); };
+    addChildComponent (trialPanel);
+    trialPanel.onClose = [this] { trialPanel.setVisible (false); };
+    if (MyOrchestraProcessor::isTrial && proc.demoExpired.load()) trialPanel.setVisible (true);
     setSize (1120, 700);
     lastTick = juce::Time::getMillisecondCounterHiRes();
     startTimerHz (30);
@@ -287,7 +363,7 @@ void MyOrchestraEditor::setPage (int p)
     repaint();
 }
 
-void MyOrchestraEditor::resized() { more.setBounds (getLocalBounds()); }
+void MyOrchestraEditor::resized() { more.setBounds (getLocalBounds()); trialPanel.setBounds (getLocalBounds()); }
 
 void MyOrchestraEditor::timerCallback()
 {
@@ -307,6 +383,8 @@ void MyOrchestraEditor::tickForTests (float dt, bool live)
 
 void MyOrchestraEditor::step (float dt)
 {
+    if (MyOrchestraProcessor::isTrial && proc.demoExpired.load() && ! trialPanel.isVisible())
+    { trialPanel.setVisible (true); trialPanel.toFront (false); }
     const bool live = forcedLive || proc.isAnimating();
     anim += (live ? 1.0f : -1.0f) * dt / 1.2f;   // fondu de 1,2 s
     anim = juce::jlimit (0.0f, 1.0f, anim);
@@ -492,6 +570,19 @@ void MyOrchestraEditor::drawLabels (juce::Graphics& g)
     g.setColour (kGold);
     drawTracked (g, juce::String::fromUTF8 ("MORE FROM DANOVA  \xe2\x96\xb8"), fonts.make (fonts.ui, 10.0f, 0.2f), kMoreBtn, juce::Justification::centred);
 
+    // badge de l'essai
+    if (MyOrchestraProcessor::isTrial)
+    {
+        const bool expired = proc.demoExpired.load();
+        const int d = juce::jmax (1, (int) std::ceil (proc.demoDaysLeft.load()));
+        g.setColour (juce::Colour (0x590a0403)); g.fillRoundedRectangle (kTrialBadge, 14.0f);
+        g.setColour (kAmber.withAlpha (0.85f)); g.drawRoundedRectangle (kTrialBadge, 14.0f, 1.0f);
+        g.setColour (kAmber);
+        drawTracked (g, expired ? juce::String::fromUTF8 ("ESSAI TERMIN\xc3\x89")
+                                : juce::String::fromUTF8 ("ESSAI  \xc2\xb7  ") + juce::String (d) + (d > 1 ? " JOURS" : " JOUR"),
+                     fonts.make (fonts.ui, 10.0f, 0.2f), kTrialBadge, juce::Justification::centred);
+    }
+
     // écran des presets
     g.setColour (juce::Colour (0xff070302)); g.fillRoundedRectangle (kLcd, 8.0f);
     g.setColour (juce::Colour (0x40ffd296)); g.drawLine (kLcd.getX() + 8, kLcd.getBottom() + 0.5f, kLcd.getRight() - 8, kLcd.getBottom() + 0.5f, 1.0f);
@@ -627,6 +718,7 @@ void MyOrchestraEditor::mouseUp (const juce::MouseEvent& e)
 {
     const auto pos = e.position;
     if (kMoreBtn.contains (pos)) { more.setVisible (true); more.toFront (false); return; }
+    if (MyOrchestraProcessor::isTrial && kTrialBadge.contains (pos)) { trialPanel.setVisible (true); trialPanel.toFront (false); return; }
     for (int i = 0; i < 4; ++i) if (tabRect (i).contains (pos)) { setPage (i); return; }
     if (page == 1 && kLinkPill.contains (pos))
     {

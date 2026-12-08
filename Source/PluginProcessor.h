@@ -3,6 +3,11 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "Engine/OrchestraEngine.h"
+#include "Trial.h"
+
+#ifndef MO_TRIAL
+ #define MO_TRIAL 0
+#endif
 
 class MyOrchestraProcessor : public juce::AudioProcessor
 {
@@ -41,6 +46,12 @@ public:
     bool isAnimating() const { return animating.load(); }
     float getLevel() const { return level.load(); }
 
+    // Édition d'essai (compilée avec MO_TRIAL=1) : le son se coupe 3 s toutes les 45 s, et se tait après 4 jours
+    static constexpr bool isTrial = MO_TRIAL != 0;
+    std::atomic<bool> demoExpired { false };
+    std::atomic<float> demoDaysLeft { 4.0f };
+    void refreshDemo() { if (! isTrial) return; demoDaysLeft = (float) trial.daysLeft(); demoExpired = trial.expired(); }
+
     juce::AudioProcessorValueTreeState apvts;
     const mo::Engine& getEngine() const { return engine; }
 
@@ -61,6 +72,8 @@ private:
     std::atomic<float> level { 0.0f };
     int quietSamples = 1 << 30;
     int lastLatency = -1;
+    mo::Trial trial;
+    double demoClock = 0.0; float demoGain = 1.0f; int demoCheck = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MyOrchestraProcessor)
 };

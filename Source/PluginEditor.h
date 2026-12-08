@@ -39,6 +39,21 @@ private:
     int hover = -1;
 };
 
+//==============================================================================
+// Édition d'essai : ce que fait l'essai, et comment avoir la version complète
+class TrialPanel : public juce::Component
+{
+public:
+    TrialPanel (const MOFonts& f, MyOrchestraProcessor& p);
+    void paint (juce::Graphics&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void mouseMove (const juce::MouseEvent&) override;
+    std::function<void()> onClose;
+private:
+    const MOFonts& fonts; MyOrchestraProcessor& proc;
+    juce::Rectangle<float> panel { 250.0f, 160.0f, 620.0f, 360.0f }, closeBtn, buyBtn;
+};
+
 struct Realism { float score = 100.0f; juce::String tip; };
 Realism computeRealism (const juce::AudioProcessorValueTreeState&);
 
@@ -58,6 +73,7 @@ public:
     void advanceForTests (float seconds, bool live);
     void tickForTests (float dt, bool live);
     void showMoreForTests() { more.setVisible (true); more.toFront (false); }
+    void showTrialForTests() { trialPanel.setVisible (true); trialPanel.toFront (false); }
     void setPage (int p);
 
 private:
@@ -74,6 +90,7 @@ private:
     int page = 0;
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>> attachments;
     MorePanel more;
+    TrialPanel trialPanel;
 
     float anim = 0.0f;          // 0 = à l'arrêt, 1 = en lecture (fondu)
     double t = 0.0;             // horloge des animations

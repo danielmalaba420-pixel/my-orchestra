@@ -61,6 +61,7 @@ MyOrchestraProcessor::MyOrchestraProcessor()
 {
     for (int i = 0; i < 11; ++i) p[i] = apvts.getRawParameterValue (kIds[i]);
     for (int i = 0; i < 15; ++i) q[i] = apvts.getRawParameterValue (kPage[i].id);
+    if (isTrial) { trial.load(); refreshDemo(); }
 }
 
 bool MyOrchestraProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -146,6 +147,27 @@ void MyOrchestraProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     beatQuiet = hb != lastBeat ? 0 : juce::jmin (beatQuiet + n, 1 << 30); lastBeat = hb;
     std::stable_sort (midiEvents.begin(), midiEvents.end(), [] (const mo::MidiNote& a, const mo::MidiNote& b) { return a.pos < b.pos; });
     engine.process (buffer.getWritePointer (0), buffer.getWritePointer (1), n, midiEvents);
+
+    // édition d'essai : silence après 4 jours ; avant, le son se coupe 3 s toutes les 45 s (avec un petit fondu)
+    if (isTrial)
+    {
+        const double sr = juce::jmax (8000.0, getSampleRate());
+        if ((demoCheck += n) > (int) (sr * 5.0)) { demoCheck = 0; refreshDemo(); }
+        if (demoExpired.load()) buffer.clear();
+        else
+        {
+            const double period = 45.0, gap = 3.0, ramp = 0.04;
+            const float stepG = (float) (1.0 / (ramp * sr));
+            auto* l = buffer.getWritePointer (0); auto* r = buffer.getWritePointer (1);
+            for (int i = 0; i < n; ++i)
+            {
+                const float target = std::fmod (demoClock, period) > period - gap ? 0.0f : 1.0f;
+                demoGain += target > demoGain ? juce::jmin (stepG, target - demoGain) : -juce::jmin (stepG, demoGain - target);
+                l[i] *= demoGain; r[i] *= demoGain;
+                demoClock += 1.0 / sr;
+            }
+        }
+    }
 
     bool playing = false;
     if (auto* ph = getPlayHead())

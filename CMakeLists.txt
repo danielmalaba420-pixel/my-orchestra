@@ -20,6 +20,7 @@ else()
 endif()
 
 option(MYORCHESTRA_LINUX_CHECK "Build Linux test targets" OFF)
+option(MYORCHESTRA_TRIAL "Build the 4-day trial edition" OFF)
 
 file(GLOB IMAGE_FILES ${CMAKE_CURRENT_SOURCE_DIR}/Resources/images/*.jpg ${CMAKE_CURRENT_SOURCE_DIR}/Resources/images/*.png)
 file(GLOB FONT_FILES ${CMAKE_CURRENT_SOURCE_DIR}/Resources/fonts/*.ttf)
@@ -55,6 +56,9 @@ target_sources(MYORCHESTRA PRIVATE ${MO_SOURCES})
 target_include_directories(MYORCHESTRA PRIVATE Source)
 
 set(MO_DEFS JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_DISPLAY_SPLASH_SCREEN=0)
+if(MYORCHESTRA_TRIAL)
+    list(APPEND MO_DEFS MO_TRIAL=1)
+endif()
 if(MYORCHESTRA_LINUX_CHECK)
     list(APPEND MO_DEFS JUCE_USE_XRANDR=0 JUCE_USE_XINERAMA=0 JUCE_USE_XCURSOR=0 JUCE_USE_XRENDER=0 JUCE_ALSA=0 JUCE_JACK=0)
 endif()
@@ -65,7 +69,7 @@ if(MSVC)
 endif()
 
 target_link_libraries(MYORCHESTRA
-    PRIVATE MyOrchestraData juce::juce_audio_utils juce::juce_dsp
+    PRIVATE MyOrchestraData juce::juce_audio_utils juce::juce_dsp juce::juce_cryptography
     PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags juce::juce_recommended_warning_flags)
 
 # My Orchestra KEYS : petit plugin MIDI FX qui montre les touches jouées à My Orchestra
@@ -101,6 +105,6 @@ if(MYORCHESTRA_LINUX_CHECK)
     target_compile_definitions(MyOrchestraTests PRIVATE ${MO_DEFS}
         JucePlugin_Name="My Orchestra" JucePlugin_VersionString="${PROJECT_VERSION}" MO_TESTS=1)
     target_include_directories(MyOrchestraTests PRIVATE Source)
-    target_link_libraries(MyOrchestraTests PRIVATE MyOrchestraData juce::juce_audio_utils juce::juce_dsp
+    target_link_libraries(MyOrchestraTests PRIVATE MyOrchestraData juce::juce_audio_utils juce::juce_dsp juce::juce_cryptography
         PUBLIC juce::juce_recommended_config_flags)
 endif()

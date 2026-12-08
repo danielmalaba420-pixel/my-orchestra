@@ -275,6 +275,47 @@ int main (int argc, char** argv)
         std::printf ("realisme preset CINEMATIC HALL : %.0f %%\n", computeRealism (proc.apvts).score);
     }
 
+    if (MyOrchestraProcessor::isTrial)
+    {
+        // l'essai : 50 s de signal continu, le son doit se couper entre 42 s et 45 s puis revenir
+        MyOrchestraProcessor tp;
+        const int sr = 48000; tp.setPlayConfigDetails (2, 2, sr, 512); tp.prepareToPlay (sr, 512);
+        setP (tp, "mix", 0.0f); setP (tp, "legato", 0.0f);
+        juce::MidiBuffer mb; float rmsGap = 0, rmsOn = 0; int nGap = 0, nOn = 0;
+        const int lat = tp.getLatencySamples();
+        for (int pos = 0; pos < sr * 50; pos += 512)
+        {
+            juce::AudioBuffer<float> b (2, 512);
+            for (int c = 0; c < 2; ++c) for (int i = 0; i < 512; ++i) b.setSample (c, i, 0.3f * std::sin (6.2831853f * 220.0f * (float) (pos + i) / sr));
+            tp.processBlock (b, mb);
+            const double tsec = (double) pos / sr;
+            const float m = b.getRMSLevel (0, 0, 512);
+            if (tsec > 42.3 && tsec < 44.7) { rmsGap += m; ++nGap; }
+            if ((tsec > 10.0 && tsec < 40.0) || (tsec > 46.0 && pos > lat)) { rmsOn += m; ++nOn; }
+        }
+        rmsGap /= juce::jmax (1, nGap); rmsOn /= juce::jmax (1, nOn);
+        std::printf ("essai : jours restants=%.2f expire=%d  niveau pendant la coupure=%.4f  niveau normal=%.4f\n",
+                     tp.demoDaysLeft.load(), (int) tp.demoExpired.load(), rmsGap, rmsOn);
+        if (rmsGap > 0.001f || rmsOn < 0.05f) ++failures;
+        std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+        if (auto* me = dynamic_cast<MyOrchestraEditor*> (ed.get()))
+        {
+            me->advanceForTests (2.0f, true);
+            auto img = me->createComponentSnapshot (me->getLocalBounds(), true, 1.0f);
+            juce::PNGImageFormat png; auto f1 = outDir.getChildFile ("ui-essai-badge.png"); f1.deleteFile();
+            { juce::FileOutputStream os (f1); png.writeImageToStream (img, os); }
+            me->showTrialForTests();
+            img = me->createComponentSnapshot (me->getLocalBounds(), true, 1.0f);
+            auto f2 = outDir.getChildFile ("ui-essai-panneau.png"); f2.deleteFile();
+            { juce::FileOutputStream os (f2); png.writeImageToStream (img, os); }
+            proc.demoExpired = true;
+            img = me->createComponentSnapshot (me->getLocalBounds(), true, 1.0f);
+            auto f3 = outDir.getChildFile ("ui-essai-termine.png"); f3.deleteFile();
+            { juce::FileOutputStream os (f3); png.writeImageToStream (img, os); }
+            proc.demoExpired = false;
+        }
+    }
+
     std::printf (failures == 0 ? "TOUT EST OK\n" : "%d ECHEC(S)\n", failures);
     return failures == 0 ? 0 : 1;
 }

@@ -11,14 +11,22 @@ on:
 
 jobs:
   mac:
-    name: macOS (Apple Silicon + Intel)
+    name: macOS (Apple Silicon + Intel) ${{ matrix.edition }}
     runs-on: macos-15
     permissions:
       contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: [full, trial]
+    env:
+      SUFFIX: ${{ matrix.edition == 'trial' && '-ESSAI' || '' }}
+      BRANCH: ${{ matrix.edition == 'trial' && 'builds-mac-essai' || 'builds-mac' }}
+      TRIAL: ${{ matrix.edition == 'trial' && 'ON' || 'OFF' }}
     steps:
       - uses: actions/checkout@v4
       - name: Configure
-        run: cmake -B build -G Xcode -DCMAKE_BUILD_TYPE=Release
+        run: cmake -B build -G Xcode -DCMAKE_BUILD_TYPE=Release -DMYORCHESTRA_TRIAL=$TRIAL
       - name: Build
         run: cmake --build build --config Release --target MYORCHESTRA_AU MYORCHESTRA_VST3 MYORCHKEYS_AU MYORCHKEYS_VST3 -- -quiet
       - name: Validate the Audio Unit (same check as Logic Pro)
@@ -56,6 +64,7 @@ jobs:
           sed "s/@VERSION@/$V/g" packaging/pkg/welcome.txt > pkgres/welcome.txt
           cp packaging/pkg/conclusion.txt pkgres/conclusion.txt
           cp packaging/LICENCE-MY-ORCHESTRA.txt pkgres/licence.txt
+          if [ "$TRIAL" = ON ]; then printf "\n—\nVERSION D'ESSAI (4 jours) : le son se coupe 3 s toutes les 45 s, puis le plugin devient muet apres 4 jours.\nTRIAL VERSION (4 days): sound drops out 3 s every 45 s, then the plugin goes silent after 4 days.\n" >> pkgres/welcome.txt; fi
           productbuild --distribution distribution.xml --resources pkgres --package-path . "Installer My Orchestra.pkg"
           cp Resources/icon/icon-1024.png /tmp/mo-icon.png
           if sips -i /tmp/mo-icon.png >/dev/null && DeRez -only icns /tmp/mo-icon.png > /tmp/mo-icon.rsrc \
@@ -65,31 +74,39 @@ jobs:
             echo "::warning::icone de l'installateur non ajoutee"
           fi
           rm -rf "$D"/*
-          mv "Installer My Orchestra.pkg" "$D/"
+          if [ "$TRIAL" = ON ]; then PKGN="Installer My Orchestra ESSAI.pkg"; cp packaging/ESSAI-A-LIRE.txt "$D/ESSAI - A LIRE.txt"; else PKGN="Installer My Orchestra.pkg"; fi
+          mv "Installer My Orchestra.pkg" "$D/$PKGN"
           cp packaging/GUIDE-INSTALLATION-Mac.txt "$D/GUIDE D INSTALLATION.txt"
           cp packaging/LICENCE-MY-ORCHESTRA.txt "$D/LICENCE - My Orchestra.txt"
           cp Resources/icon/icon-1024.png "$D/My Orchestra icone.png"
           ls -la "$D"
-          cd dist && ditto -c -k --sequesterRsrc --keepParent My-Orchestra-Mac My-Orchestra-$V-Mac.zip
+          cd dist && ditto -c -k --sequesterRsrc --keepParent My-Orchestra-Mac My-Orchestra-$V$SUFFIX-Mac.zip
       - name: Publish to builds-mac branch
         run: |
-          mkdir out && cp dist/My-Orchestra-1.3.2-Mac.zip out/ && cd out
+          mkdir out && cp dist/My-Orchestra-1.3.2$SUFFIX-Mac.zip out/ && cd out
           echo "Commit ${GITHUB_SHA}" > BUILD.txt
-          git init -q && git checkout -q -b builds-mac && git add .
+          git init -q && git checkout -q -b $BRANCH && git add .
           git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Mac ${GITHUB_SHA::7}"
-          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" builds-mac
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" $BRANCH
 
   windows:
-    name: Windows installer (Setup.exe, 64-bit)
+    name: Windows installer (Setup.exe, 64-bit) ${{ matrix.edition }}
     runs-on: windows-latest
     permissions:
       contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: [full, trial]
     env:
       VERSION: 1.3.2
+      SUFFIX: ${{ matrix.edition == 'trial' && '-ESSAI' || '' }}
+      BRANCH: ${{ matrix.edition == 'trial' && 'builds-win-essai' || 'builds-win' }}
+      TRIAL: ${{ matrix.edition == 'trial' && 'ON' || 'OFF' }}
     steps:
       - uses: actions/checkout@v4
       - name: Configure
-        run: cmake -B build -A x64
+        run: cmake -B build -A x64 -DMYORCHESTRA_TRIAL=${{ env.TRIAL }}
       - name: Build
         run: cmake --build build --config Release --target MYORCHESTRA_VST3 MYORCHKEYS_VST3
       - name: Install Inno Setup
@@ -102,14 +119,14 @@ jobs:
           New-Item -ItemType Directory -Force dist | Out-Null
           $out = (Resolve-Path "dist").Path
           Push-Location packaging/windows
-          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVersion=$env:VERSION" "/DArtDir=$art" "/DKeysDir=$keys" "/DOutDir=$out" MyOrchestra.iss
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVersion=$env:VERSION" "/DSuffix=$env:SUFFIX" "/DArtDir=$art" "/DKeysDir=$keys" "/DOutDir=$out" MyOrchestra.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
           Pop-Location
           Get-ChildItem dist
       - name: Test the installer on this PC
         shell: pwsh
         run: |
-          Start-Process -Wait -FilePath "dist\My-Orchestra-$env:VERSION-Windows-Setup.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART"
+          Start-Process -Wait -FilePath "dist\My-Orchestra-$env:VERSION$env:SUFFIX-Windows-Setup.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART"
           foreach ($f in @("C:\Program Files\Common Files\VST3\My Orchestra.vst3\Contents\x86_64-win\My Orchestra.vst3", "C:\Program Files\Common Files\VST3\My Orchestra KEYS.vst3\Contents\x86_64-win\My Orchestra KEYS.vst3")) {
             if (-not (Test-Path $f)) { throw "Missing after install: $f" } else { Write-Host "OK $f" }
           }
@@ -118,16 +135,17 @@ jobs:
         run: |
           $d = "dist/My-Orchestra-Windows"
           New-Item -ItemType Directory -Force $d | Out-Null
-          Copy-Item "dist/My-Orchestra-$env:VERSION-Windows-Setup.exe" $d
+          Copy-Item "dist/My-Orchestra-$env:VERSION$env:SUFFIX-Windows-Setup.exe" $d
+          if ($env:TRIAL -eq "ON") { Copy-Item "packaging/ESSAI-A-LIRE.txt" "$d/ESSAI - A LIRE.txt" }
           Copy-Item "packaging/windows/LISEZ-MOI-Windows.txt" "$d/LISEZ-MOI.txt"
           Copy-Item "packaging/windows/LICENCE-MY-ORCHESTRA.txt" "$d/LICENCE - My Orchestra.txt"
           Copy-Item "Resources/icon/icon-1024.png" "$d/My Orchestra icone.png"
-          Compress-Archive -Path $d -DestinationPath "dist/My-Orchestra-$env:VERSION-Windows.zip" -Force
+          Compress-Archive -Path $d -DestinationPath "dist/My-Orchestra-$env:VERSION$env:SUFFIX-Windows.zip" -Force
       - name: Publish to builds-win branch
         shell: bash
         run: |
-          mkdir out && cp dist/My-Orchestra-${VERSION}-Windows.zip out/ && cd out
+          mkdir out && cp dist/My-Orchestra-${VERSION}${SUFFIX}-Windows.zip out/ && cd out
           echo "Commit ${GITHUB_SHA}" > BUILD.txt
-          git init -q && git checkout -q -b builds-win && git add .
+          git init -q && git checkout -q -b $BRANCH && git add .
           git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Windows ${GITHUB_SHA::7}"
-          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" builds-win
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" $BRANCH
